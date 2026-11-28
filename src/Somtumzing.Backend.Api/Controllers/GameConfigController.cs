@@ -66,7 +66,6 @@ public sealed class GameConfigController(
         // โหลด Game Configuration จากฐานข้อมูล
         var dbConfig = await database.GameConfigs
             .AsNoTracking()
-            .Where(c => c.Status == "ACTIVE")
             .OrderByDescending(c => c.CreatedDate)
             .FirstOrDefaultAsync(cancellationToken);
 

@@ -11,15 +11,13 @@ public interface IGameDataEntity
     string Status { get; set; }
 }
 
-public sealed class GameConfig : IGameDataEntity
+public sealed class GameConfig
 {
     public Guid PK { get; set; }
-    public string Code { get; set; } = string.Empty;
     public DateTimeOffset CreatedDate { get; set; }
     public Guid? CreatedBy { get; set; }
     public DateTimeOffset UpdatedDate { get; set; }
     public Guid? UpdatedBy { get; set; }
-    public string Status { get; set; } = string.Empty;
     
     public string Version { get; set; } = "1.0.0";
     public int MaxEnergy { get; set; } = 100;

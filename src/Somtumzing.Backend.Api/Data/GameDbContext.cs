@@ -768,10 +768,15 @@ public sealed class GameDbContext(DbContextOptions<GameDbContext> options)
 
     private static void ConfigureGameConfig(ModelBuilder builder)
     {
-        ConfigureRecord<GameConfig>(builder, "GameConfigs", "Config", "GC", "ACTIVE");
+        // GameConfigs table doesn't have Code/Status columns - don't use ConfigureRecord
         builder.Entity<GameConfig>(entity =>
         {
-            entity.Property(row => row.Version).HasMaxLength(50).HasDefaultValue("1.0.0").IsRequired();
+            entity.ToTable("GameConfigs");
+            entity.HasKey("PK");
+            entity.Property<Guid>("PK").HasDefaultValueSql("gen_random_uuid()");
+            entity.Property<DateTimeOffset>("CreatedDate").HasDefaultValueSql("CURRENT_TIMESTAMP");
+            entity.Property<DateTimeOffset>("UpdatedDate").HasDefaultValueSql("CURRENT_TIMESTAMP");
+            entity.Property<string>("Version").HasMaxLength(50).HasDefaultValue("1.0.0").IsRequired();
             entity.Property(row => row.MaxEnergy).HasDefaultValue(100);
             entity.Property(row => row.EnergyRegenSeconds).HasDefaultValue(300);
             entity.Property(row => row.DailyRewardEnabled).HasDefaultValue(true);
@@ -791,20 +796,11 @@ public sealed class GameDbContext(DbContextOptions<GameDbContext> options)
             entity.Property(row => row.TableCount).HasDefaultValue(4);
             entity.Property(row => row.DeliveryOrders).HasDefaultValue(2);
             entity.Property(row => row.MaxPowerCards).HasDefaultValue(2);
-            entity.Property(row => row.DiceWinCoins).HasDefaultValue(25);
-            entity.Property(row => row.DiceLossCoins).HasDefaultValue(-10);
-            entity.Property(row => row.DiceWinPowerCard).HasDefaultValue(true);
-            entity.Property(row => row.SpeedCardDurationSec).HasDefaultValue(12);
-            entity.Property(row => row.SpeedCardBonusCoins).HasDefaultValue(10);
-            entity.Property(row => row.DeliveryTipCoins).HasDefaultValue(15);
-            entity.Property(row => row.FleeImmunitySec).HasDefaultValue(6);
-            entity.Property(row => row.QueueCapacity).HasDefaultValue(5);
-            entity.Property(row => row.UrgentThreshold).HasDefaultValue(4);
-            entity.Property(row => row.WarningTimeSec).HasDefaultValue(10);
-            entity.Property(row => row.UrgentSlotBase).HasDefaultValue(1);
-            entity.Property(row => row.UrgentSlotIntervalSec).HasDefaultValue(10);
-            entity.Property(row => row.TablesJson).HasDefaultValue("[]");
-            entity.Property(row => row.DiceRoundsJson).HasDefaultValue("[]");
+            // Don't map columns that don't exist in the table yet:
+            // DiceWinCoins, DiceLossCoins, DiceWinPowerCard, SpeedCardDurationSec, 
+            // SpeedCardBonusCoins, DeliveryTipCoins, FleeImmunitySec, QueueCapacity,
+            // UrgentThreshold, WarningTimeSec, UrgentSlotBase, UrgentSlotIntervalSec,
+            // TablesJson, DiceRoundsJson
         });
     }
 
