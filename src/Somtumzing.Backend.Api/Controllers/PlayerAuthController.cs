@@ -239,10 +239,11 @@ public sealed class PlayerAuthController(
                     Id: $"p_{user.Id:N}".Substring(0, 12),
                     Username: user.UserName,
                     DisplayName: user.DisplayName ?? user.UserName ?? "ผู้เล่นใหม่",
+                    Level: user.Level, // อนุพันธ์จาก totalServed (totalServed / 20 + 1)
                     Coins: user.Coins,         // อ่านจาก Database จริง
                     BestScore: user.BestScore, // อ่านจาก Database จริง
                     TotalServed: user.TotalServed, // อ่านจาก Database จริง
-                    Upgrades: new Dictionary<string, int>(),
+                    Upgrades: await database.GetPlayerUpgradeLevelsAsync(user.Id, cancellationToken),
                     CreatedAt: user.CreatedAtUtc.ToString("yyyy-MM-ddTHH:mm:ss.fffZ"),
                     AvatarUrl: "/assets/images/avatars/default.png"
                 )));
@@ -545,10 +546,11 @@ public sealed class PlayerAuthController(
             Id: $"p_{user.Id:N}".Substring(0, 12),
             Username: user.UserName,
             DisplayName: user.DisplayName ?? user.UserName ?? "ผู้เล่นใหม่",
+            Level: user.Level, // อนุพันธ์จาก totalServed (totalServed / 20 + 1)
             Coins: user.Coins,
             BestScore: user.BestScore,
             TotalServed: user.TotalServed,
-            Upgrades: new Dictionary<string, int> { { "mortar_golden", 1 } },
+            Upgrades: await database.GetPlayerUpgradeLevelsAsync(user.Id, cancellationToken),
             CreatedAt: user.CreatedAtUtc.ToString("yyyy-MM-ddTHH:mm:ss.fffZ"),
             AvatarUrl: "/assets/images/avatars/default.png"
         ));
@@ -616,10 +618,11 @@ public sealed class PlayerAuthController(
         string Id,
         string? Username,
         string DisplayName,
+        int Level,
         int Coins,
         int BestScore,
         int TotalServed,
-        Dictionary<string, int>? Upgrades,
+        Dictionary<string, int> Upgrades,
         string CreatedAt,
         string AvatarUrl);
 

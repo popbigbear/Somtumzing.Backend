@@ -24,6 +24,11 @@ public sealed class ApplicationUser : IdentityUser<Guid>
     public int Energy { get; set; } = 10;
     public int BestScore { get; set; } = 0;
     public int TotalServed { get; set; } = 0;
+
+    // Player level derived from total served customers: floor(totalServed / 20) + 1
+    // (get-only, excluded from EF Core mapping by convention)
+    public int Level => TotalServed / 20 + 1;
+
     public int RunsPlayed { get; set; } = 0;
 
     public ICollection<RefreshToken> RefreshTokens { get; } = new List<RefreshToken>();

@@ -579,11 +579,12 @@ public sealed class GameController(
                 Id: $"p_{user.Id:N}".Substring(0, 12),
                 Username: user.UserName,
                 DisplayName: user.DisplayName ?? user.UserName ?? "ผู้เล่นใหม่",
+                Level: user.Level, // อนุพันธ์จาก totalServed (totalServed / 20 + 1)
                 Coins: user.Coins,
                 Energy: user.Energy,
                 BestScore: user.BestScore,
                 TotalServed: user.TotalServed,
-                Upgrades: new Dictionary<string, int> { { "mortar_golden", 1 } },
+                Upgrades: await database.GetPlayerUpgradeLevelsAsync(playerPk, cancellationToken),
                 CreatedAt: user.CreatedAtUtc.ToString("yyyy-MM-ddTHH:mm:ss") + "Z",
                 AvatarUrl: "/assets/images/avatars/default.png",
                 RunsPlayed: user.RunsPlayed);
@@ -760,11 +761,12 @@ public sealed class GameController(
             Id: $"p_{user.Id:N}".Substring(0, 12),
             Username: user.UserName,
             DisplayName: user.DisplayName ?? user.UserName ?? "ผู้เล่นใหม่",
+            Level: user.Level, // อนุพันธ์จาก totalServed (totalServed / 20 + 1)
             Coins: user.Coins,             // อ่านค่าจริงจาก Database
             Energy: user.Energy,           // อ่านค่าจริงจาก Database
             BestScore: user.BestScore,     // อ่านค่าจริงจาก Database
             TotalServed: user.TotalServed, // อ่านค่าจริงจาก Database
-            Upgrades: new Dictionary<string, int> { { "mortar_golden", 1 } },
+            Upgrades: await database.GetPlayerUpgradeLevelsAsync(userId.Value, cancellationToken),
             CreatedAt: user.CreatedAtUtc.ToString("yyyy-MM-ddTHH:mm:ss") + "Z",
             AvatarUrl: "/assets/images/avatars/default.png",
             RunsPlayed: user.RunsPlayed));
@@ -797,10 +799,11 @@ public sealed class GameController(
 var response = new ProfileResponse(
                 Id: $"p_{user.Id:N}".Substring(0, 12),
                 DisplayName: user.DisplayName ?? user.UserName ?? $"ร้านใหม่ #{user.Id.ToString("N").Substring(0, 4).ToUpper()}",
+                Level: user.Level, // อนุพันธ์จาก totalServed (totalServed / 20 + 1)
                 Coins: user.Coins,         // อ่านค่า Coins จริงจาก Database
                 BestScore: user.BestScore, // อ่านค่า BestScore จริงจาก Database
                 TotalServed: user.TotalServed, // อ่านค่า TotalServed จริงจาก Database
-                Upgrades: new Dictionary<string, int> { { "mortar_golden", 1 } }, // ปรับให้สอดคล้องกับ Endpoint อื่น
+                Upgrades: await database.GetPlayerUpgradeLevelsAsync(userId.Value, cancellationToken),
                 CreatedAt: user.CreatedAtUtc.ToString("yyyy-MM-ddTHH:mm:ss.fffZ"),
                 JoinedDays: joinedDays,
                 RunsPlayed: user.RunsPlayed,
@@ -1384,6 +1387,7 @@ var response = new ProfileResponse(
         string Id,
         string? Username,
         string DisplayName,
+        int Level,
         int Coins,
         int Energy,
         int BestScore,
@@ -1397,6 +1401,7 @@ var response = new ProfileResponse(
     public sealed record ProfileResponse(
         string Id,
         string DisplayName,
+        int Level,
         int Coins,
         int BestScore,
         int TotalServed,

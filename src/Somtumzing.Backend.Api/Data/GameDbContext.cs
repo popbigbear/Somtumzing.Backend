@@ -796,6 +796,10 @@ public sealed class GameDbContext(DbContextOptions<GameDbContext> options)
             entity.Property(row => row.TableCount).HasDefaultValue(4);
             entity.Property(row => row.DeliveryOrders).HasDefaultValue(2);
             entity.Property(row => row.MaxPowerCards).HasDefaultValue(2);
+            entity.Property(row => row.PoundSecondsBase).HasDefaultValue(10);
+            entity.Property(row => row.PoundSecondsPerLevel).HasDefaultValue(-1);
+            entity.Property(row => row.PoundSpeedCardReduction).HasDefaultValue(2);
+            entity.Property(row => row.PoundMortarReduction).HasDefaultValue(1);
             // Don't map columns that don't exist in the table yet:
             // DiceWinCoins, DiceLossCoins, DiceWinPowerCard, SpeedCardDurationSec, 
             // SpeedCardBonusCoins, DeliveryTipCoins, FleeImmunitySec, QueueCapacity,

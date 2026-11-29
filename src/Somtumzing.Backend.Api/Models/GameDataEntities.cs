@@ -59,6 +59,12 @@ public sealed class GameConfig
     // Immunity/Flee config
     public int FleeImmunitySec { get; set; } = 6;
 
+    // Pound (minigame) timing config
+    public int PoundSecondsBase { get; set; } = 10;
+    public int PoundSecondsPerLevel { get; set; } = -1;
+    public int PoundSpeedCardReduction { get; set; } = 2;
+    public int PoundMortarReduction { get; set; } = 1;
+
     // Thresholds config
     public int QueueCapacity { get; set; } = 5;
     public int UrgentThreshold { get; set; } = 4;
