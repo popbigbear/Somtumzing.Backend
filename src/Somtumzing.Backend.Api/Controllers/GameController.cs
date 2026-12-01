@@ -25,6 +25,71 @@ public sealed class GameController(
     // เพิ่ม EventId สำหรับ Mission ตามมาตรฐาน Logging
     private static readonly EventId MissionEvent = new(7001, "MissionCoreEvent");
 
+    // Helper: Sync wallet balance with user coins
+    private async Task SyncWalletBalanceAsync(Guid userId, decimal oldCoins, decimal newCoins, CancellationToken cancellationToken)
+    {
+        var wallet = await database.Wallets
+            .SingleOrDefaultAsync(w => w.UserPK == userId && w.CurrencyCode == "COINS", cancellationToken);
+        
+        if (wallet is null)
+        {
+            wallet = new Wallet
+            {
+                PK = Guid.NewGuid(),
+                Code = $"WAL_{Guid.NewGuid():N}".Substring(0, 16),
+                Status = "ACTIVE",
+                UserPK = userId,
+                CurrencyCode = "COINS",
+                Balance = newCoins,
+                CreatedDate = DateTimeOffset.UtcNow,
+                UpdatedDate = DateTimeOffset.UtcNow
+            };
+            database.Wallets.Add(wallet);
+            await database.SaveChangesAsync(cancellationToken); // Save to get wallet.PK
+            
+            // Record initial wallet creation transaction
+            var initTx = new WalletTransaction
+            {
+                PK = Guid.NewGuid(),
+                Code = $"WTX_{Guid.NewGuid():N}".Substring(0, 16),
+                Status = "ACTIVE",
+                WalletPK = wallet.PK,
+                TransactionType = "CREDIT",
+                Amount = newCoins,
+                BalanceAfter = newCoins,
+                Description = "Initial wallet creation",
+                CreatedDate = DateTimeOffset.UtcNow,
+                UpdatedDate = DateTimeOffset.UtcNow
+            };
+            database.WalletTransactions.Add(initTx);
+        }
+        else
+        {
+            decimal amount = newCoins - wallet.Balance;
+            if (amount != 0)
+            {
+                wallet.Balance = newCoins;
+                wallet.UpdatedDate = DateTimeOffset.UtcNow;
+
+                // Record wallet transaction
+                var tx = new WalletTransaction
+                {
+                    PK = Guid.NewGuid(),
+                    Code = $"WTX_{Guid.NewGuid():N}".Substring(0, 16),
+                    Status = "ACTIVE",
+                    WalletPK = wallet.PK,
+                    TransactionType = amount > 0 ? "CREDIT" : "DEBIT",
+                    Amount = Math.Abs(amount),
+                    BalanceAfter = newCoins,
+                    Description = amount > 0 ? "Coin reward" : "Coin spent",
+                    CreatedDate = DateTimeOffset.UtcNow,
+                    UpdatedDate = DateTimeOffset.UtcNow
+                };
+                database.WalletTransactions.Add(tx);
+            }
+        }
+    }
+
     // ==========================================
     // GET /api/v1/collection (ดึงของสะสม สถานะ และชิ้นที่สวมใส่อยู่)
     // ==========================================
@@ -547,7 +612,9 @@ public sealed class GameController(
             }
 
             // ให้รางวัลเหรียญ (และเพชรตาม Master Data)
+            var oldCoins = user.Coins;
             user.Coins += masterAch.RewardCoins;
+            await SyncWalletBalanceAsync(playerPk, oldCoins, user.Coins, cancellationToken);
 
             if (playerAch is null)
             {
@@ -670,7 +737,9 @@ public sealed class GameController(
 
         // คำนวณเหรียญรางวัลและอัปเดตสถิติจริงลงในฐานข้อมูล
         int earnedCoins = request.Score / 10;
+        var oldCoins = user.Coins;
         user.Coins += earnedCoins;
+        await SyncWalletBalanceAsync(user.Id, oldCoins, user.Coins, cancellationToken);
         user.TotalServed += request.TotalServed;
 
         bool isNewBest = request.Score > user.BestScore;
@@ -1310,6 +1379,8 @@ var response = new ProfileResponse(
             };
 
             user.Coins += rewardCoins;
+            var oldCoins = user.Coins - rewardCoins;
+            await SyncWalletBalanceAsync(playerPk, oldCoins, user.Coins, cancellationToken);
             dailyState.TodayClaimed = true;
             dailyState.LastClaimedDate = DateTimeOffset.UtcNow;
             dailyState.UpdatedDate = DateTimeOffset.UtcNow;

@@ -16,6 +16,71 @@ public sealed class MissionsController(
 {
     private static readonly EventId MissionsEvent = new(8001, "PlayerMissionsEvent");
 
+    // Helper: Sync wallet balance with user coins
+    private async Task SyncWalletBalanceAsync(Guid userId, decimal oldCoins, decimal newCoins, CancellationToken cancellationToken)
+    {
+        var wallet = await database.Wallets
+            .SingleOrDefaultAsync(w => w.UserPK == userId && w.CurrencyCode == "COINS", cancellationToken);
+        
+        if (wallet is null)
+        {
+            wallet = new Wallet
+            {
+                PK = Guid.NewGuid(),
+                Code = $"WAL_{Guid.NewGuid():N}".Substring(0, 16),
+                Status = "ACTIVE",
+                UserPK = userId,
+                CurrencyCode = "COINS",
+                Balance = newCoins,
+                CreatedDate = DateTimeOffset.UtcNow,
+                UpdatedDate = DateTimeOffset.UtcNow
+            };
+            database.Wallets.Add(wallet);
+            await database.SaveChangesAsync(cancellationToken); // Save to get wallet.PK
+            
+            // Record initial wallet creation transaction
+            var initTx = new WalletTransaction
+            {
+                PK = Guid.NewGuid(),
+                Code = $"WTX_{Guid.NewGuid():N}".Substring(0, 16),
+                Status = "ACTIVE",
+                WalletPK = wallet.PK,
+                TransactionType = "CREDIT",
+                Amount = newCoins,
+                BalanceAfter = newCoins,
+                Description = "Initial wallet creation",
+                CreatedDate = DateTimeOffset.UtcNow,
+                UpdatedDate = DateTimeOffset.UtcNow
+            };
+            database.WalletTransactions.Add(initTx);
+        }
+        else
+        {
+            decimal amount = newCoins - wallet.Balance;
+            if (amount != 0)
+            {
+                wallet.Balance = newCoins;
+                wallet.UpdatedDate = DateTimeOffset.UtcNow;
+
+                // Record wallet transaction
+                var tx = new WalletTransaction
+                {
+                    PK = Guid.NewGuid(),
+                    Code = $"WTX_{Guid.NewGuid():N}".Substring(0, 16),
+                    Status = "ACTIVE",
+                    WalletPK = wallet.PK,
+                    TransactionType = amount > 0 ? "CREDIT" : "DEBIT",
+                    Amount = Math.Abs(amount),
+                    BalanceAfter = newCoins,
+                    Description = amount > 0 ? "Coin reward" : "Coin spent",
+                    CreatedDate = DateTimeOffset.UtcNow,
+                    UpdatedDate = DateTimeOffset.UtcNow
+                };
+                database.WalletTransactions.Add(tx);
+            }
+        }
+    }
+
     /// <summary>
     /// ดึงรายการภารกิจและความคืบหน้าของผู้เล่นปัจจุบัน
     /// GET /api/v1/missions
@@ -157,7 +222,9 @@ public sealed class MissionsController(
             }
 
             const int rewardCoins = 75;
+            var oldCoins = user.Coins;
             user.Coins += rewardCoins;
+            await SyncWalletBalanceAsync(playerPk, oldCoins, user.Coins, cancellationToken);
             mission.IsClaimed = true;
             mission.UpdatedDate = DateTimeOffset.UtcNow;
 
