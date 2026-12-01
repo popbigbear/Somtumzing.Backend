@@ -5,7 +5,8 @@ using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 using Somtumzing.Backend.Api.Data;
 using Somtumzing.Backend.Api.Models;
-using System.Data.Common; // <-- เพิ่ม namespace นี้
+using System.Data.Common;
+using System.Text.Json;
 
 
 namespace Somtumzing.Backend.Api.Controllers;
@@ -1295,22 +1296,46 @@ var response = new ProfileResponse(
                 dailyState.CurrentStreak = 1;
             }
 
+            // Coin values matching GET /daily-rewards: 100, 200, 300, 400, 500, 600, 700
             int rewardCoins = dailyState.CurrentStreak switch
             {
-                1 => 50,
-                2 => 75,
-                3 => 100,
-                4 => 125,
-                5 => 150,
-                6 => 200,
-                7 => 300,
-                _ => 50
+                1 => 100,
+                2 => 200,
+                3 => 300,
+                4 => 400,
+                5 => 500,
+                6 => 600,
+                7 => 700,
+                _ => 100
             };
 
             user.Coins += rewardCoins;
             dailyState.TodayClaimed = true;
             dailyState.LastClaimedDate = DateTimeOffset.UtcNow;
             dailyState.UpdatedDate = DateTimeOffset.UtcNow;
+
+            // Update ClaimedDays JSONB
+            var claimedDays = JsonSerializer.Deserialize<List<int>>(dailyState.ClaimedDays ?? "[]") ?? new List<int>();
+            if (!claimedDays.Contains(dailyState.CurrentStreak))
+            {
+                claimedDays.Add(dailyState.CurrentStreak);
+                dailyState.ClaimedDays = JsonSerializer.Serialize(claimedDays);
+            }
+
+            // Save claim history
+            var claimRecord = new DailyRewardClaim
+            {
+                PK = Guid.NewGuid(),
+                Code = $"DLYC_{Guid.NewGuid():N}".Substring(0, 16),
+                Status = "ACTIVE",
+                PlayerPK = playerPk,
+                Day = dailyState.CurrentStreak,
+                Coins = rewardCoins,
+                Streak = dailyState.CurrentStreak,
+                CreatedDate = DateTimeOffset.UtcNow,
+                UpdatedDate = DateTimeOffset.UtcNow
+            };
+            database.DailyRewardClaims.Add(claimRecord);
 
             await database.SaveChangesAsync(cancellationToken);
 

@@ -48,6 +48,7 @@ public sealed class GameDbContext(DbContextOptions<GameDbContext> options)
     public DbSet<PlayerMission> PlayerMissions => Set<PlayerMission>();
     // เพิ่ม DbSet สำหรับ Daily Rewards
     public DbSet<PlayerDailyState> PlayerDailyStates => Set<PlayerDailyState>();
+    public DbSet<DailyRewardClaim> DailyRewardClaims => Set<DailyRewardClaim>();
     // เพิ่ม DbSet สำหรับ Achievements
     public DbSet<GameAchievement> Achievements => Set<GameAchievement>();
     public DbSet<PlayerGameAchievement> PlayerAchievements => Set<PlayerGameAchievement>();
@@ -79,6 +80,7 @@ public sealed class GameDbContext(DbContextOptions<GameDbContext> options)
         ConfigurePlayerMission(builder);
         // เรียกใช้งาน Configure สำหรับ Daily Rewards
         ConfigurePlayerDailyState(builder);
+        ConfigureDailyRewardClaim(builder);
         // เรียกใช้งาน Configure สำหรับ Achievements
         ConfigureAchievement(builder);
         ConfigurePlayerAchievement(builder);
@@ -182,6 +184,19 @@ public sealed class GameDbContext(DbContextOptions<GameDbContext> options)
         {
             entity.Property(row => row.PlayerPK).HasColumnName("PlayerPK");
             entity.HasIndex(row => row.PlayerPK).IsUnique();
+            entity.HasOne<ApplicationUser>().WithMany().HasForeignKey(row => row.PlayerPK)
+                .OnDelete(DeleteBehavior.Restrict);
+        });
+    }
+
+    // เมธอดสำหรับตั้งค่าตาราง DailyRewardClaims
+    private static void ConfigureDailyRewardClaim(ModelBuilder builder)
+    {
+        ConfigureRecord<DailyRewardClaim>(builder, "DailyRewardClaims", "DLYClaim", "10", "ACTIVE");
+        builder.Entity<DailyRewardClaim>(entity =>
+        {
+            entity.Property(row => row.PlayerPK).HasColumnName("PlayerPK");
+            entity.HasIndex(row => new { row.PlayerPK, row.Day }).IsUnique();
             entity.HasOne<ApplicationUser>().WithMany().HasForeignKey(row => row.PlayerPK)
                 .OnDelete(DeleteBehavior.Restrict);
         });

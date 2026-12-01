@@ -238,6 +238,22 @@ public sealed class PlayerDailyState : IGameDataEntity
     public int CurrentStreak { get; set; }
     public DateTimeOffset? LastClaimedDate { get; set; }
     public bool TodayClaimed { get; set; }
+    public string ClaimedDays { get; set; } = "[]";
+}
+
+public sealed class DailyRewardClaim : IGameDataEntity
+{
+    public Guid PK { get; set; }
+    public string Code { get; set; } = string.Empty;
+    public DateTimeOffset CreatedDate { get; set; }
+    public Guid? CreatedBy { get; set; }
+    public DateTimeOffset UpdatedDate { get; set; }
+    public Guid? UpdatedBy { get; set; }
+    public string Status { get; set; } = string.Empty;
+    public Guid PlayerPK { get; set; }
+    public int Day { get; set; }
+    public int Coins { get; set; }
+    public int Streak { get; set; }
 }
 
 public sealed class CodeCounter : IGameDataEntity
