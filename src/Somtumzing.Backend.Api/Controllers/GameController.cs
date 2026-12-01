@@ -1204,19 +1204,22 @@ var response = new ProfileResponse(
             // สร้างปฏิทินรางวัล 7 วัน
             var rewards = new List<DailyRewardItem>
             {
-                new(Day: 1, Coins: 50, Claimed: dailyState.CurrentStreak >= 1 && dailyState.TodayClaimed, ImageUrl: "/assets/images/daily/default.png"),
-                new(Day: 2, Coins: 75, Claimed: dailyState.CurrentStreak >= 2 && dailyState.TodayClaimed, ImageUrl: "/assets/images/daily/default.png"),
-                new(Day: 3, Coins: 100, Claimed: dailyState.CurrentStreak >= 3 && dailyState.TodayClaimed, ImageUrl: "/assets/images/daily/default.png"),
-                new(Day: 4, Coins: 125, Claimed: dailyState.CurrentStreak >= 4 && dailyState.TodayClaimed, ImageUrl: "/assets/images/daily/default.png"),
-                new(Day: 5, Coins: 150, Claimed: dailyState.CurrentStreak >= 5 && dailyState.TodayClaimed, ImageUrl: "/assets/images/daily/default.png"),
-                new(Day: 6, Coins: 200, Claimed: dailyState.CurrentStreak >= 6 && dailyState.TodayClaimed, ImageUrl: "/assets/images/daily/default.png"),
-                new(Day: 7, Coins: 300, Claimed: dailyState.CurrentStreak >= 7 && dailyState.TodayClaimed, ImageUrl: "/assets/images/daily/default.png")
+                new(Day: 1, Coins: 100, Claimed: dailyState.CurrentStreak >= 1 && !dailyState.TodayClaimed, Current: dailyState.CurrentStreak == 0, ImageUrl: "/assets/images/daily/default.png"),
+                new(Day: 2, Coins: 200, Claimed: dailyState.CurrentStreak >= 2, Current: dailyState.CurrentStreak == 1, ImageUrl: "/assets/images/daily/default.png"),
+                new(Day: 3, Coins: 300, Claimed: dailyState.CurrentStreak >= 3, Current: dailyState.CurrentStreak == 2, ImageUrl: "/assets/images/daily/default.png"),
+                new(Day: 4, Coins: 400, Claimed: dailyState.CurrentStreak >= 4, Current: dailyState.CurrentStreak == 3, ImageUrl: "/assets/images/daily/default.png"),
+                new(Day: 5, Coins: 500, Claimed: dailyState.CurrentStreak >= 5, Current: dailyState.CurrentStreak == 4, ImageUrl: "/assets/images/daily/default.png"),
+                new(Day: 6, Coins: 600, Claimed: dailyState.CurrentStreak >= 6, Current: dailyState.CurrentStreak == 5, ImageUrl: "/assets/images/daily/default.png"),
+                new(Day: 7, Coins: 700, Claimed: dailyState.CurrentStreak >= 7, Current: dailyState.CurrentStreak == 6, ImageUrl: "/assets/images/daily/default.png")
             };
 
+            // Ensure streak is never 0 for display (show 1 if new player)
+            var displayStreak = dailyState.CurrentStreak == 0 ? 1 : dailyState.CurrentStreak;
+
             return Ok(new DailyRewardsResponse(
-                CurrentStreak: dailyState.CurrentStreak,
-                TodayClaimed: dailyState.TodayClaimed,
-                Rewards: rewards));
+                Streak: displayStreak,
+                ClaimedToday: dailyState.TodayClaimed,
+                Days: rewards));
         }
         catch (Exception ex)
         {
@@ -1332,8 +1335,8 @@ var response = new ProfileResponse(
     }
 
     // DTO Records เพิ่มเติมสำหรับ Daily Rewards
-    public sealed record DailyRewardItem(int Day, int Coins, bool Claimed, string ImageUrl);
-    public sealed record DailyRewardsResponse(int CurrentStreak, bool TodayClaimed, List<DailyRewardItem> Rewards);
+    public sealed record DailyRewardItem(int Day, int Coins, bool Claimed, bool Current, string ImageUrl);
+    public sealed record DailyRewardsResponse(int Streak, bool ClaimedToday, List<DailyRewardItem> Days);
     public sealed record ClaimDailyRewardResponse(int RewardCoins, int CurrentStreak, int TotalCoins);
 
      // DTO Records สำหรับ Missions
