@@ -193,6 +193,9 @@ public sealed class GameDbContext(DbContextOptions<GameDbContext> options)
     // เมธอดสำหรับตั้งค่าตาราง DailyRewardClaims
     private static void ConfigureDailyRewardClaim(ModelBuilder builder)
     {
+        // บังคับให้ Entity "DailyRewardClaim" ชี้ไปที่ตาราง "DailyRewardClaims" ใน Schema public
+        builder.Entity<DailyRewardClaim>().ToTable("DailyRewardClaims", schema: "public");
+
         ConfigureRecord<DailyRewardClaim>(builder, "DailyRewardClaims", "DLYClaim", "10", "ACTIVE");
         builder.Entity<DailyRewardClaim>(entity =>
         {
