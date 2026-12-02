@@ -802,13 +802,91 @@ public sealed class GameController(
         if (user is null) return UnauthorizedProblem();
         if (user.IsSuspended) return ForbiddenProblem();
 
-        // ตรวจสอบไอเทมและเหรียญของผู้เล่น (จำลองการซื้อสำเร็จ)
-        logger.LogInformation(GameEvent, "Player {PlayerId} purchased upgrade {UpgradeId}", userId, upgradeId);
+        // หาไอเทมอัปเกรดที่ยังเผยแพร่อยู่
+        var upgrade = await database.Upgrades
+            .SingleOrDefaultAsync(u => u.UpgradeKey == upgradeId && u.Status == "PUBLISHED", cancellationToken);
+        if (upgrade is null)
+        {
+            return NotFound(new ProblemDetails
+            {
+                Type = "https://tools.ietf.org/html/rfc7807",
+                Title = "Upgrade Not Found",
+                Status = StatusCodes.Status404NotFound,
+                Detail = $"ไม่พบไอเทมอัปเกรด '{upgradeId}'."
+            });
+        }
+
+        // ระดับอัปเกรดปัจจุบันของผู้เล่น (แบบ Track เพื่อให้อัปเดตและบันทึกค่าจริงได้)
+        var playerUpgrade = await database.PlayerUpgrades
+            .SingleOrDefaultAsync(pu => pu.PlayerPK == userId.Value && pu.UpgradePK == upgrade.PK, cancellationToken);
+        var currentLevel = playerUpgrade?.Level ?? 0;
+
+        if (currentLevel >= upgrade.MaxLevel)
+        {
+            return Conflict(new ProblemDetails
+            {
+                Type = "https://tools.ietf.org/html/rfc7807",
+                Title = "Upgrade Maxed",
+                Status = StatusCodes.Status409Conflict,
+                Detail = "อัปเกรดนี้ถึงระดับสูงสุดแล้ว."
+            });
+        }
+
+        // ราคาต่อระดับ = ราคาพื้นฐาน * (เลเวลปัจจุบัน + 1) ให้ตรงกับหน้า Shop
+        var basePrice = (int)upgrade.Price;
+        var cost = basePrice * (currentLevel + 1);
+
+        if (user.Coins < cost)
+        {
+            var insufficient = new ProblemDetails
+            {
+                Type = "https://tools.ietf.org/html/rfc7807",
+                Title = "Insufficient Coins",
+                Status = StatusCodes.Status409Conflict,
+                Detail = $"ต้องใช้ {cost} เหรียญ แต่มี {user.Coins} เหรียญ."
+            };
+            insufficient.Extensions["code"] = "INSUFFICIENT_COINS";
+            return Conflict(insufficient);
+        }
+
+        // หักค่าเหรียญและอัปเดตเลเวลอัปเกรด
+        var oldCoins = user.Coins;
+        user.Coins -= cost;
+        user.UpdatedDate = DateTimeOffset.UtcNow;
+
+        var newLevel = currentLevel + 1;
+        if (playerUpgrade is null)
+        {
+            playerUpgrade = new PlayerUpgrade
+            {
+                PK = Guid.NewGuid(),
+                Code = $"PU_{Guid.NewGuid():N}".Substring(0, 16),
+                Status = "ACTIVE",
+                PlayerPK = userId.Value,
+                UpgradePK = upgrade.PK,
+                Level = newLevel,
+                CreatedDate = DateTimeOffset.UtcNow,
+                UpdatedDate = DateTimeOffset.UtcNow
+            };
+            database.PlayerUpgrades.Add(playerUpgrade);
+        }
+        else
+        {
+            playerUpgrade.Level = newLevel;
+            playerUpgrade.UpdatedDate = DateTimeOffset.UtcNow;
+        }
+
+        // บันทึกธุรกรรมลดเหรียญลง WalletTransactions (DEBIT)
+        await SyncWalletBalanceAsync(user.Id, oldCoins, user.Coins, cancellationToken);
+
+        await database.SaveChangesAsync(cancellationToken);
+
+        logger.LogInformation(GameEvent, "Player {PlayerId} purchased upgrade {UpgradeId} to level {Level} for {Cost} coins", userId, upgradeId, newLevel, cost);
 
         return Ok(new PurchaseResponse(
             UpgradeId: upgradeId,
-            NewLevel: 1,
-            RemainingCoins: 350));
+            NewLevel: newLevel,
+            RemainingCoins: user.Coins));
     }
 
     // ==========================================
@@ -1274,7 +1352,7 @@ var response = new ProfileResponse(
             // สร้างปฏิทินรางวัล 7 วัน
             var rewards = new List<DailyRewardItem>
             {
-                new(Day: 1, Coins: 100, Claimed: dailyState.CurrentStreak >= 1 && !dailyState.TodayClaimed, Current: dailyState.CurrentStreak == 0, ImageUrl: "/assets/images/daily/default.png"),
+                new(Day: 1, Coins: 100, Claimed: dailyState.CurrentStreak >= 1, Current: dailyState.CurrentStreak == 0, ImageUrl: "/assets/images/daily/default.png"),
                 new(Day: 2, Coins: 200, Claimed: dailyState.CurrentStreak >= 2, Current: dailyState.CurrentStreak == 1, ImageUrl: "/assets/images/daily/default.png"),
                 new(Day: 3, Coins: 300, Claimed: dailyState.CurrentStreak >= 3, Current: dailyState.CurrentStreak == 2, ImageUrl: "/assets/images/daily/default.png"),
                 new(Day: 4, Coins: 400, Claimed: dailyState.CurrentStreak >= 4, Current: dailyState.CurrentStreak == 3, ImageUrl: "/assets/images/daily/default.png"),

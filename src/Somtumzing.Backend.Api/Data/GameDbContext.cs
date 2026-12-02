@@ -184,6 +184,7 @@ public sealed class GameDbContext(DbContextOptions<GameDbContext> options)
         {
             entity.Property(row => row.PlayerPK).HasColumnName("PlayerPK");
             entity.HasIndex(row => row.PlayerPK).IsUnique();
+            entity.Property(row => row.ClaimedDays).HasColumnType("jsonb");
             entity.HasOne<ApplicationUser>().WithMany().HasForeignKey(row => row.PlayerPK)
                 .OnDelete(DeleteBehavior.Restrict);
         });

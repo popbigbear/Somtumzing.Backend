@@ -39,9 +39,9 @@ namespace Somtumzing.Backend.Api.Data.Migrations
             migrationBuilder.AddColumn<string>(
                 name: "ClaimedDays",
                 table: "PlayerDailyRewards",
-                type: "text",
+                type: "jsonb",
                 nullable: false,
-                defaultValue: "");
+                defaultValueSql: "'[]'::jsonb");
 
             migrationBuilder.AddColumn<string>(
                 name: "ImageUrl",
