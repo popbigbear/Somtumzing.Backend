@@ -1508,6 +1508,233 @@ var response = new ProfileResponse(
         }
     }
 
+    // ==========================================
+    // GET /api/v1/chaos-events (ดึงอุปสรรคที่ใช้งานอยู่ใน session ปัจจุบัน)
+    // ==========================================
+    [HttpGet("chaos-events")]
+    [ProducesResponseType(typeof(ChaosEventsResponse), StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType(StatusCodes.Status403Forbidden)]
+    public async Task<ActionResult<ChaosEventsResponse>> GetChaosEvents(CancellationToken cancellationToken)
+    {
+        try
+        {
+            var userId = GetCurrentUserId();
+            if (userId == null) return UnauthorizedProblem();
+
+            // หา session ที่ยังใช้งานอยู่ของผู้เล่น
+            var activeSession = await database.GameSessions
+                .AsNoTracking()
+                .Where(s => s.UserPK == userId.Value && s.Status == "ACTIVE")
+                .OrderByDescending(s => s.StartedDate)
+                .FirstOrDefaultAsync(cancellationToken);
+
+            if (activeSession is null)
+                return Ok(new ChaosEventsResponse(new List<ChaosEventItem>()));
+
+            // ดึงอุปสรรคที่ยังไม่ถูก resolve
+            var instances = await database.ChaosEventInstances
+                .AsNoTracking()
+                .Where(i => i.SessionPK == activeSession.PK &&
+                            (i.Status == "WARNING" || i.Status == "ACTIVE"))
+                .OrderBy(i => i.EventSequence)
+                .ToListAsync(cancellationToken);
+
+            var items = new List<ChaosEventItem>();
+            foreach (var inst in instances)
+            {
+                var def = await database.ChaosEventDefinitions
+                    .AsNoTracking()
+                    .FirstOrDefaultAsync(d => d.PK == inst.DefinitionPK, cancellationToken);
+                if (def is null) continue;
+
+                items.Add(new ChaosEventItem(
+                    InstanceId: inst.PK,
+                    EventKey: def.EventKey,
+                    DisplayName: def.DisplayName,
+                    Status: inst.Status,
+                    TriggeredAt: inst.TriggeredDate.ToString("yyyy-MM-ddTHH:mm:ss.fffZ"),
+                    RespondBy: inst.RespondByDate?.ToString("yyyy-MM-ddTHH:mm:ss.fffZ"),
+                    AllowedActions: JsonSerializer.Deserialize<List<string>>(def.AllowedActions) ?? new(),
+                    ActiveEffects: def.ActiveEffects,
+                    FailureEffects: def.FailureEffects
+                ));
+            }
+
+            return Ok(new ChaosEventsResponse(items));
+        }
+        catch (Exception ex)
+        {
+            logger.LogError(ex, "Error fetching chaos events.");
+            return StatusCode(500, new ProblemDetails { Title = "Backend Error", Detail = "Failed to load chaos events." });
+        }
+    }
+
+    // ==========================================
+    // POST /api/v1/chaos-events/{instanceId}/respond (ตอบสนองอุปสรรค)
+    // ==========================================
+    [HttpPost("chaos-events/{instanceId}/respond")]
+    [ProducesResponseType(typeof(ChaosEventRespondResponse), StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    [ProducesResponseType(StatusCodes.Status409Conflict)]
+    public async Task<ActionResult<ChaosEventRespondResponse>> RespondToChaosEvent(
+        Guid instanceId,
+        [FromBody] ChaosEventRespondRequest request,
+        CancellationToken cancellationToken)
+    {
+        try
+        {
+            var userId = GetCurrentUserId();
+            if (userId == null) return UnauthorizedProblem();
+
+            var instance = await database.ChaosEventInstances
+                .SingleOrDefaultAsync(i => i.PK == instanceId, cancellationToken);
+            if (instance is null)
+                return NotFound(new ProblemDetails { Title = "Not Found", Detail = "Chaos event instance not found." });
+
+            if (instance.Status != "WARNING" && instance.Status != "ACTIVE")
+                return Conflict(new ProblemDetails { Title = "Conflict", Detail = "This event is already resolved or expired." });
+
+            // ตรวจสอบ deadline
+            if (instance.RespondByDate.HasValue && instance.RespondByDate.Value < DateTimeOffset.UtcNow)
+            {
+                instance.Status = "EXPIRED";
+                instance.UpdatedDate = DateTimeOffset.UtcNow;
+                await database.SaveChangesAsync(cancellationToken);
+                return Conflict(new ProblemDetails { Title = "Expired", Detail = "Response window has expired." });
+            }
+
+            var def = await database.ChaosEventDefinitions
+                .SingleOrDefaultAsync(d => d.PK == instance.DefinitionPK, cancellationToken);
+            if (def is null)
+                return NotFound(new ProblemDetails { Title = "Not Found", Detail = "Event definition not found." });
+
+            var allowedActions = JsonSerializer.Deserialize<List<string>>(def.AllowedActions) ?? new();
+            if (!allowedActions.Contains(request.ActionCode))
+                return Conflict(new ProblemDetails { Title = "Invalid Action", Detail = $"Action '{request.ActionCode}' is not allowed." });
+
+            // Resolve the event
+            instance.Status = "RESOLVED";
+            instance.ResolvedDate = DateTimeOffset.UtcNow;
+            instance.ResolvedByUserPK = userId.Value;
+            instance.ActionCode = request.ActionCode;
+            instance.ResultCode = "SUCCESS";
+            instance.UpdatedDate = DateTimeOffset.UtcNow;
+
+            await database.SaveChangesAsync(cancellationToken);
+
+            logger.LogInformation(GameEvent, "Player {PlayerId} resolved chaos event {InstanceId} with action {Action}",
+                userId, instanceId, request.ActionCode);
+
+            return Ok(new ChaosEventRespondResponse(
+                InstanceId: instanceId,
+                Result: "SUCCESS",
+                ActionCode: request.ActionCode,
+                ResolvedAt: instance.ResolvedDate.Value.ToString("yyyy-MM-ddTHH:mm:ss.fffZ")
+            ));
+        }
+        catch (Exception ex)
+        {
+            logger.LogError(ex, "Error responding to chaos event.");
+            return StatusCode(500, new ProblemDetails { Title = "Backend Error", Detail = "Failed to respond to chaos event." });
+        }
+    }
+
+    // ==========================================
+    // POST /api/v1/runs/{runId}/chaos-event (สร้างอุปสรรคใหม่ใน run)
+    // ==========================================
+    [HttpPost("runs/{runId}/chaos-event")]
+    [ProducesResponseType(typeof(ChaosEventTriggerResponse), StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    public async Task<ActionResult<ChaosEventTriggerResponse>> TriggerChaosEvent(
+        string runId,
+        [FromBody] ChaosEventTriggerRequest request,
+        CancellationToken cancellationToken)
+    {
+        try
+        {
+            var userId = GetCurrentUserId();
+            if (userId == null) return UnauthorizedProblem();
+
+            // หา session ที่ active
+            var session = await database.GameSessions
+                .Where(s => s.UserPK == userId.Value && s.Status == "ACTIVE")
+                .OrderByDescending(s => s.StartedDate)
+                .FirstOrDefaultAsync(cancellationToken);
+            if (session is null)
+                return NotFound(new ProblemDetails { Title = "Not Found", Detail = "No active game session." });
+
+            // หา definition จาก eventKey
+            var def = await database.ChaosEventDefinitions
+                .Where(d => d.EventKey == request.EventKey && d.Status == "PUBLISHED")
+                .FirstOrDefaultAsync(cancellationToken);
+            if (def is null)
+                return NotFound(new ProblemDetails { Title = "Not Found", Detail = $"Event definition '{request.EventKey}' not found." });
+
+            // คำนวณ sequence ถัดไป
+            var maxSeq = await database.ChaosEventInstances
+                .Where(i => i.SessionPK == session.PK)
+                .MaxAsync(i => (int?)i.EventSequence, cancellationToken) ?? 0;
+
+            var now = DateTimeOffset.UtcNow;
+            var instance = new ChaosEventInstance
+            {
+                PK = Guid.NewGuid(),
+                Code = $"CE_{Guid.NewGuid():N}".Substring(0, 16),
+                Status = "ACTIVE",
+                SessionPK = session.PK,
+                DefinitionPK = def.PK,
+                EventSequence = maxSeq + 1,
+                TriggeredDate = now,
+                RespondByDate = def.ResponseWindowSeconds.HasValue
+                    ? now.AddSeconds((double)def.ResponseWindowSeconds.Value)
+                    : null,
+                EffectSnapshot = def.ActiveEffects,
+                SourceType = "RUN",
+                SourceCode = runId,
+                CreatedDate = now,
+                UpdatedDate = now
+            };
+            database.ChaosEventInstances.Add(instance);
+            await database.SaveChangesAsync(cancellationToken);
+
+            logger.LogInformation(GameEvent, "Triggered chaos event {EventKey} for player {PlayerId} in run {RunId}",
+                request.EventKey, userId, runId);
+
+            return Ok(new ChaosEventTriggerResponse(
+                InstanceId: instance.PK,
+                EventKey: def.EventKey,
+                DisplayName: def.DisplayName,
+                Status: instance.Status,
+                RespondBy: instance.RespondByDate?.ToString("yyyy-MM-ddTHH:mm:ss.fffZ")
+            ));
+        }
+        catch (Exception ex)
+        {
+            logger.LogError(ex, "Error triggering chaos event.");
+            return StatusCode(500, new ProblemDetails { Title = "Backend Error", Detail = "Failed to trigger chaos event." });
+        }
+    }
+
+    // DTO Records สำหรับ Chaos Events
+    public sealed record ChaosEventItem(
+        Guid InstanceId,
+        string EventKey,
+        string DisplayName,
+        string Status,
+        string TriggeredAt,
+        string? RespondBy,
+        List<string> AllowedActions,
+        string ActiveEffects,
+        string FailureEffects);
+    public sealed record ChaosEventsResponse(List<ChaosEventItem> Events);
+    public sealed record ChaosEventRespondRequest(string ActionCode);
+    public sealed record ChaosEventRespondResponse(Guid InstanceId, string Result, string ActionCode, string ResolvedAt);
+    public sealed record ChaosEventTriggerRequest(string EventKey);
+    public sealed record ChaosEventTriggerResponse(Guid InstanceId, string EventKey, string DisplayName, string Status, string? RespondBy);
+
     // DTO Records เพิ่มเติมสำหรับ Daily Rewards
     public sealed record DailyRewardItem(int Day, int Coins, bool Claimed, bool Current, string ImageUrl);
     public sealed record DailyRewardsResponse(int Streak, bool ClaimedToday, List<DailyRewardItem> Days);
