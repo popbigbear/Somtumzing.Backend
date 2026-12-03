@@ -873,9 +873,10 @@ public sealed class GameController(
             new(Rank: 3, PlayerId: "p_papayaking", DisplayName: "ราชาละมุด", BestScore: 4120, AvatarUrl: "/assets/images/avatars/default.png")
         };
 
-        // คำนวณอันดับของผู้เล่นปัจจุบัน (จำลอง: ใส่ผู้เล่นในอันดับ 4)
+        // คำนวณอันดับของผู้เล่นปัจจุบันจาก BestScore เทียบกับ leaders
+        var myRank = leaders.Count(l => l.BestScore > currentPlayer.BestScore) + 1;
         var me = new LeaderboardItem(
-            Rank: 4,
+            Rank: myRank,
             PlayerId: $"p_{currentPlayer.Id:N}".Substring(0, 12),
             DisplayName: currentPlayer.DisplayName ?? currentPlayer.UserName ?? "ร้านใหม่",
             BestScore: currentPlayer.BestScore,
