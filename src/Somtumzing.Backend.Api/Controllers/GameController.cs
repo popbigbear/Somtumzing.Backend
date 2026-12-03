@@ -693,14 +693,92 @@ public sealed class GameController(
         if (user is null) return UnauthorizedProblem();
         if (user.IsSuspended) return ForbiddenProblem();
 
-        // จำลองการสร้าง Run ใหม่ในเกม
-        var runId = $"run_{Guid.NewGuid():N}".Substring(0, 16);
-        logger.LogInformation(GameEvent, "Player {PlayerId} started a new run {RunId}", userId, runId);
+        // ปิด session เก่า (ถ้ามี) ที่ยัง ACTIVE ค้างอยู่
+        var staleSessions = await database.GameSessions
+            .Where(s => s.UserPK == userId.Value && s.Status == "ACTIVE")
+            .ToListAsync(cancellationToken);
+        foreach (var stale in staleSessions)
+        {
+            stale.Status = "ABANDONED";
+            stale.EndedDate = DateTimeOffset.UtcNow;
+            stale.UpdatedDate = DateTimeOffset.UtcNow;
+        }
+        if (staleSessions.Count > 0)
+            await database.SaveChangesAsync(cancellationToken);
+
+        // หา StageConfig ที่ PUBLISHED มาใช้ (ถ้าไม่มีให้สร้าง default)
+        var stageConfig = await database.StageConfigs
+            .AsNoTracking()
+            .Where(sc => sc.Status == "PUBLISHED")
+            .OrderBy(sc => sc.ConfigVersion)
+            .FirstOrDefaultAsync(cancellationToken);
+
+        if (stageConfig is null)
+        {
+            // สร้าง Stage + StageConfig เริ่มต้น
+            var stage = new Stage
+            {
+                PK = Guid.NewGuid(),
+                Code = $"STG_{Guid.NewGuid():N}".Substring(0, 16),
+                Status = "ACTIVE",
+                StageKey = "DEFAULT_STAGE",
+                DisplayName = "ร้านส้มตำเริ่มต้น",
+                SortOrder = 1,
+                RequiredUnlockStars = 0,
+                DefaultConfigVersion = 1,
+                CreatedDate = DateTimeOffset.UtcNow,
+                UpdatedDate = DateTimeOffset.UtcNow
+            };
+            database.Stages.Add(stage);
+
+            stageConfig = new StageConfig
+            {
+                PK = Guid.NewGuid(),
+                Code = $"SC_{Guid.NewGuid():N}".Substring(0, 16),
+                Status = "PUBLISHED",
+                StagePK = stage.PK,
+                ConfigVersion = 1,
+                RulesetKey = "DEFAULT",
+                DurationSeconds = 300,
+                MaxTableCapacity = 10,
+                DeliveryQueueLimit = 5,
+                ChaosConfig = "{}",
+                PublishedDate = DateTimeOffset.UtcNow,
+                CreatedDate = DateTimeOffset.UtcNow,
+                UpdatedDate = DateTimeOffset.UtcNow
+            };
+            database.StageConfigs.Add(stageConfig);
+            await database.SaveChangesAsync(cancellationToken);
+        }
+
+        // สร้าง GameSession ACTIVE
+        var now = DateTimeOffset.UtcNow;
+        var session = new GameSession
+        {
+            PK = Guid.NewGuid(),
+            Code = $"SES_{Guid.NewGuid():N}".Substring(0, 16),
+            Status = "ACTIVE",
+            UserPK = userId.Value,
+            StagePK = stageConfig.StagePK,
+            ConfigVersion = stageConfig.ConfigVersion,
+            RulesetKey = stageConfig.RulesetKey,
+            SessionType = "NORMAL",
+            StartedDate = now,
+            ExpectedEndDate = now.AddSeconds(stageConfig.DurationSeconds),
+            SessionVersion = 1,
+            CreatedDate = now,
+            UpdatedDate = now
+        };
+        database.GameSessions.Add(session);
+        await database.SaveChangesAsync(cancellationToken);
+
+        var runId = session.PK.ToString();
+        logger.LogInformation(GameEvent, "Player {PlayerId} started a new run {RunId} (SessionPK: {SessionPK})", userId, runId, session.PK);
 
         return Ok(new RunResponse(
             RunId: runId,
             Status: "IN_PROGRESS",
-            StartedAt: DateTime.UtcNow.ToString("yyyy-MM-ddTHH:mm:ss") + "Z"));
+            StartedAt: now.ToString("yyyy-MM-ddTHH:mm:ss") + "Z"));
     }
 
     // ==========================================
@@ -734,6 +812,17 @@ public sealed class GameController(
         var user = await database.Users.SingleOrDefaultAsync(u => u.Id == userId, cancellationToken);
         if (user is null) return UnauthorizedProblem();
         if (user.IsSuspended) return ForbiddenProblem();
+
+        // หา GameSession จาก runId (PK หรือ Code)
+        var session = await database.GameSessions
+            .SingleOrDefaultAsync(s => (s.PK.ToString() == runId || s.Code == runId) && s.UserPK == userId, cancellationToken);
+        if (session is not null && session.Status == "ACTIVE")
+        {
+            session.Status = "COMPLETED";
+            session.EndedDate = DateTimeOffset.UtcNow;
+            session.SettledDate = DateTimeOffset.UtcNow;
+            session.UpdatedDate = DateTimeOffset.UtcNow;
+        }
 
         // คำนวณเหรียญรางวัลและอัปเดตสถิติจริงลงในฐานข้อมูล
         int earnedCoins = request.Score / 10;
