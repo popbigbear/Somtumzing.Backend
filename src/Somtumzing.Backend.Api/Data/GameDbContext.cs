@@ -52,6 +52,7 @@ public sealed class GameDbContext(DbContextOptions<GameDbContext> options)
     // เพิ่ม DbSet สำหรับ Achievements
     public DbSet<GameAchievement> Achievements => Set<GameAchievement>();
     public DbSet<PlayerGameAchievement> PlayerAchievements => Set<PlayerGameAchievement>();
+    public DbSet<Notification> Notifications => Set<Notification>();
 
     public DbSet<EventLeaderboard> EventLeaderboards => Set<EventLeaderboard>();
 
@@ -81,6 +82,8 @@ public sealed class GameDbContext(DbContextOptions<GameDbContext> options)
         // เรียกใช้งาน Configure สำหรับ Daily Rewards
         ConfigurePlayerDailyState(builder);
         ConfigureDailyRewardClaim(builder);
+        // เรียกใช้งาน Configure สำหรับ Notifications
+        ConfigureNotification(builder);
         // เรียกใช้งาน Configure สำหรับ Achievements
         ConfigureAchievement(builder);
         ConfigurePlayerAchievement(builder);
@@ -203,6 +206,24 @@ public sealed class GameDbContext(DbContextOptions<GameDbContext> options)
             entity.HasIndex(row => new { row.PlayerPK, row.Day }).IsUnique();
             entity.HasOne<ApplicationUser>().WithMany().HasForeignKey(row => row.PlayerPK)
                 .OnDelete(DeleteBehavior.Restrict);
+        });
+    }
+
+    // เมธอดสำหรับตั้งค่าตาราง Notifications
+    private static void ConfigureNotification(ModelBuilder builder)
+    {
+        builder.Entity<Notification>().ToTable("Notifications", schema: "public");
+
+        ConfigureRecord<Notification>(builder, "Notifications", "Notif", "N", "ACTIVE");
+        builder.Entity<Notification>(entity =>
+        {
+            entity.Property(row => row.PlayerPK).HasColumnName("PlayerPK");
+            entity.Property(row => row.Title).HasMaxLength(256).IsRequired();
+            entity.Property(row => row.Description).HasMaxLength(1024).IsRequired();
+            entity.Property(row => row.Kind).HasMaxLength(32).IsRequired();
+            entity.HasIndex(row => new { row.PlayerPK, row.Read });
+            entity.HasOne<ApplicationUser>().WithMany().HasForeignKey(row => row.PlayerPK)
+                .OnDelete(DeleteBehavior.Cascade);
         });
     }
 

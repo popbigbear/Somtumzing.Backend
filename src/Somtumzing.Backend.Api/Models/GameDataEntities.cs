@@ -769,4 +769,20 @@ public sealed class MatchSabotageEvent : IGameDataEntity
     public DateTimeOffset? ImmunityUntilDate { get; set; }
 }
 
+public sealed class Notification : IGameDataEntity
+{
+    public Guid PK { get; set; }
+    public string Code { get; set; } = string.Empty;
+    public DateTimeOffset CreatedDate { get; set; }
+    public Guid? CreatedBy { get; set; }
+    public DateTimeOffset UpdatedDate { get; set; }
+    public Guid? UpdatedBy { get; set; }
+    public string Status { get; set; } = string.Empty;
+    public Guid PlayerPK { get; set; }
+    public string Title { get; set; } = string.Empty;
+    public string Description { get; set; } = string.Empty;
+    public string Kind { get; set; } = string.Empty;
+    public bool Read { get; set; }
+}
+
 
