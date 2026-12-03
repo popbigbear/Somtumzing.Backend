@@ -860,6 +860,11 @@ public sealed class GameController(
         var userId = GetCurrentUserId();
         if (userId == null) return UnauthorizedProblem();
 
+        // ดึงข้อมูลผู้เล่นปัจจุบัน
+        var currentPlayer = await database.Users.AsNoTracking()
+            .SingleOrDefaultAsync(u => u.Id == userId, cancellationToken);
+        if (currentPlayer is null) return UnauthorizedProblem();
+
         // จำลองข้อมูล Leaderboard อันดับผู้เล่น
         var leaders = new List<LeaderboardItem>
         {
@@ -868,7 +873,16 @@ public sealed class GameController(
             new(Rank: 3, PlayerId: "p_papayaking", DisplayName: "ราชาละมุด", BestScore: 4120, AvatarUrl: "/assets/images/avatars/default.png")
         };
 
-        return Ok(new LeaderboardResponse(leaders));
+        // คำนวณอันดับของผู้เล่นปัจจุบัน (จำลอง: ใส่ผู้เล่นในอันดับ 4)
+        var me = new LeaderboardItem(
+            Rank: 4,
+            PlayerId: $"p_{currentPlayer.Id:N}".Substring(0, 12),
+            DisplayName: currentPlayer.DisplayName ?? currentPlayer.UserName ?? "ร้านใหม่",
+            BestScore: currentPlayer.BestScore,
+            AvatarUrl: "/assets/images/avatars/default.png"
+        );
+
+        return Ok(new LeaderboardResponse(leaders, me));
     }
 
     // ==========================================
@@ -1874,7 +1888,7 @@ var response = new ProfileResponse(
     public sealed record FinishRunRequest([Range(0, int.MaxValue)] int Score, int TotalServed);
     public sealed record FinishRunResponse(string RunId, int Score, int CoinsEarned, int TotalCoins, bool NewBestScore);
     public sealed record LeaderboardItem(int Rank, string PlayerId, string DisplayName, int BestScore, string AvatarUrl);
-    public sealed record LeaderboardResponse(List<LeaderboardItem> Leaders);
+    public sealed record LeaderboardResponse(List<LeaderboardItem> Leaders, LeaderboardItem Me);
     public sealed record PurchaseResponse(string UpgradeId, int NewLevel, int RemainingCoins);
     public sealed record FullPlayerResponse(
         string Id,
