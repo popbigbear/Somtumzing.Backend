@@ -1755,9 +1755,9 @@ var response = new ProfileResponse(
             if (session is null)
                 return NotFound(new ProblemDetails { Title = "Not Found", Detail = "No active game session." });
 
-            // หา definition จาก eventKey
+            // หา definition จาก eventKey หรือ Code (รองรับทั้งสองแบบ)
             var def = await database.ChaosEventDefinitions
-                .Where(d => d.EventKey == request.EventKey && d.Status == "PUBLISHED")
+                .Where(d => (d.EventKey == request.EventKey || d.Code == request.EventKey) && d.Status == "PUBLISHED")
                 .FirstOrDefaultAsync(cancellationToken);
             if (def is null)
                 return NotFound(new ProblemDetails { Title = "Not Found", Detail = $"Event definition '{request.EventKey}' not found." });
