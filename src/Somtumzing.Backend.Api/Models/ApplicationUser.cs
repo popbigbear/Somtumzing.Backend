@@ -31,6 +31,10 @@ public sealed class ApplicationUser : IdentityUser<Guid>
 
     public int RunsPlayed { get; set; } = 0;
 
+    // Member registration fields
+    public string? PinHash { get; set; }
+    public bool IsMember { get; set; } = false;
+
     public ICollection<RefreshToken> RefreshTokens { get; } = new List<RefreshToken>();
 
     // Avatar/Profile image URL

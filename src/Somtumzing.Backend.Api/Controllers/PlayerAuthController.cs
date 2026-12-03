@@ -474,8 +474,232 @@ public sealed class PlayerAuthController(
         return Ok();
     }
 
-    [Authorize(Roles = "Player")]
-    [HttpPatch("me")]
+    // ==========================================
+    // POST /api/v1/auth/register (Upgrade guest to member)
+    // ==========================================
+    [HttpPost("register")]
+    [EnableRateLimiting("guest-bootstrap")]
+    public async Task<ActionResult<MemberAuthResponse>> RegisterMember(
+        [FromBody] RegisterMemberRequest request,
+        CancellationToken cancellationToken)
+    {
+        if (!ModelState.IsValid)
+        {
+            return ValidationProblem(new ValidationProblemDetails(ModelState)
+            {
+                Type = "https://tools.ietf.org/html/rfc7807",
+                Title = "Bad Request",
+                Status = StatusCodes.Status400BadRequest,
+                Detail = "Email, PIN, and display name are required."
+            });
+        }
+
+        try
+        {
+            var now = DateTimeOffset.UtcNow;
+
+            // Check if email already exists
+            var existingUser = await database.Users
+                .SingleOrDefaultAsync(u => u.Email == request.Email, cancellationToken);
+            if (existingUser is not null)
+            {
+                return Conflict(new ProblemDetails
+                {
+                    Type = "https://tools.ietf.org/html/rfc7807",
+                    Title = "Conflict",
+                    Status = StatusCodes.Status409Conflict,
+                    Detail = "Email is already registered."
+                });
+            }
+
+            // Find guest user by the provided guest token/Id
+            var guestUserId = GetCurrentUserId();
+            if (guestUserId == null)
+                return UnauthorizedProblem();
+
+            var user = await database.Users
+                .SingleOrDefaultAsync(u => u.Id == guestUserId, cancellationToken);
+            if (user is null)
+                return UnauthorizedProblem();
+
+            if (user.IsMember)
+                return Conflict(new ProblemDetails
+                {
+                    Type = "https://tools.ietf.org/html/rfc7807",
+                    Title = "Conflict",
+                    Status = StatusCodes.Status409Conflict,
+                    Detail = "Account is already a member."
+                });
+
+            // Hash PIN
+            var pinHasher = new PasswordHasher<ApplicationUser>();
+            user.PinHash = pinHasher.HashPassword(user, request.Pin);
+            user.IsMember = true;
+            user.Email = request.Email;
+            user.UserName = request.Email;
+            user.DisplayName = request.DisplayName;
+            user.UpdatedDate = now;
+
+            await database.SaveChangesAsync(cancellationToken);
+
+            await auditLogWriter.WriteAsync(
+                "PlayerRegister",
+                "Information",
+                "GuestUpgradedToMember",
+                cancellationToken,
+                actorUserId: user.Id,
+                actorUsername: user.UserName,
+                targetType: "Player",
+                targetId: user.Id.ToString("D"));
+
+            logger.LogInformation(PlayerLoginEvent,
+                "Guest upgraded to member. PlayerId: {PlayerId}, Email: {Email}",
+                user.Id, user.Email);
+
+            var accessToken = accessTokens.CreatePlayerToken(user, now);
+            var refresh = RefreshTokenFactory.Create(user.Id, now);
+            database.RefreshTokens.Add(refresh.Entity);
+            await database.SaveChangesAsync(cancellationToken);
+
+            return Ok(new MemberAuthResponse(
+                Token: accessToken,
+                RefreshToken: refresh.PlainText,
+                Player: new PlayerResponse(
+                    Id: $"p_{user.Id:N}".Substring(0, 12),
+                    Username: user.UserName,
+                    DisplayName: user.DisplayName ?? user.UserName ?? "สมาชิกใหม่",
+                    Level: user.Level,
+                    Coins: user.Coins,
+                    BestScore: user.BestScore,
+                    TotalServed: user.TotalServed,
+                    Upgrades: await database.GetPlayerUpgradeLevelsAsync(user.Id, cancellationToken),
+                    CreatedAt: user.CreatedAtUtc.ToString("yyyy-MM-ddTHH:mm:ss.fffZ"),
+                    AvatarUrl: "/assets/images/avatars/default.png"
+                )
+            ));
+        }
+        catch (Exception ex)
+        {
+            logger.LogError(ex, "Error during member registration.");
+            return StatusCode(500, new ProblemDetails
+            {
+                Title = "Backend Error",
+                Detail = "Registration failed."
+            });
+        }
+    }
+
+    // ==========================================
+    // POST /api/v1/auth/login (Member login with email + PIN)
+    // ==========================================
+    [HttpPost("login")]
+    [EnableRateLimiting("guest-bootstrap")]
+    public async Task<ActionResult<MemberAuthResponse>> MemberLogin(
+        [FromBody] MemberLoginRequest request,
+        CancellationToken cancellationToken)
+    {
+        if (!ModelState.IsValid)
+        {
+            return ValidationProblem(new ValidationProblemDetails(ModelState)
+            {
+                Type = "https://tools.ietf.org/html/rfc7807",
+                Title = "Bad Request",
+                Status = StatusCodes.Status400BadRequest,
+                Detail = "Email and PIN are required."
+            });
+        }
+
+        try
+        {
+            var now = DateTimeOffset.UtcNow;
+
+            var user = await database.Users
+                .SingleOrDefaultAsync(u => u.Email == request.Email, cancellationToken);
+
+            if (user is null || !user.IsMember || string.IsNullOrEmpty(user.PinHash))
+            {
+                return Unauthorized(new ProblemDetails
+                {
+                    Type = "https://tools.ietf.org/html/rfc7807",
+                    Title = "Unauthorized",
+                    Status = StatusCodes.Status401Unauthorized,
+                    Detail = "Invalid email or PIN."
+                });
+            }
+
+            if (user.IsSuspended)
+            {
+                return StatusCode(StatusCodes.Status403Forbidden, new ProblemDetails
+                {
+                    Title = "Forbidden",
+                    Detail = "Account is suspended."
+                });
+            }
+
+            // Verify PIN
+            var pinHasher = new PasswordHasher<ApplicationUser>();
+            var result = pinHasher.VerifyHashedPassword(user, user.PinHash, request.Pin);
+            if (result == PasswordVerificationResult.Failed)
+            {
+                return Unauthorized(new ProblemDetails
+                {
+                    Type = "https://tools.ietf.org/html/rfc7807",
+                    Title = "Unauthorized",
+                    Status = StatusCodes.Status401Unauthorized,
+                    Detail = "Invalid email or PIN."
+                });
+            }
+
+            var accessToken = accessTokens.CreatePlayerToken(user, now);
+            var refresh = RefreshTokenFactory.Create(user.Id, now);
+            database.RefreshTokens.Add(refresh.Entity);
+            await database.SaveChangesAsync(cancellationToken);
+
+            logger.LogInformation(PlayerLoginEvent,
+                "Member login. PlayerId: {PlayerId}, Email: {Email}",
+                user.Id, user.Email);
+
+            return Ok(new MemberAuthResponse(
+                Token: accessToken,
+                RefreshToken: refresh.PlainText,
+                Player: new PlayerResponse(
+                    Id: $"p_{user.Id:N}".Substring(0, 12),
+                    Username: user.UserName,
+                    DisplayName: user.DisplayName ?? user.UserName ?? "สมาชิก",
+                    Level: user.Level,
+                    Coins: user.Coins,
+                    BestScore: user.BestScore,
+                    TotalServed: user.TotalServed,
+                    Upgrades: await database.GetPlayerUpgradeLevelsAsync(user.Id, cancellationToken),
+                    CreatedAt: user.CreatedAtUtc.ToString("yyyy-MM-ddTHH:mm:ss.fffZ"),
+                    AvatarUrl: "/assets/images/avatars/default.png"
+                )
+            ));
+        }
+        catch (Exception ex)
+        {
+            logger.LogError(ex, "Error during member login.");
+            return StatusCode(500, new ProblemDetails
+            {
+                Title = "Backend Error",
+                Detail = "Login failed."
+            });
+        }
+    }
+
+    private Guid? GetCurrentUserId()
+    {
+        var subject = User.FindFirstValue(ClaimTypes.NameIdentifier) ?? User.FindFirstValue("sub");
+        return Guid.TryParse(subject, out var userId) ? userId : null;
+    }
+
+    private UnauthorizedObjectResult UnauthorizedProblem() => Unauthorized(new ProblemDetails
+    {
+        Type = "https://tools.ietf.org/html/rfc7807",
+        Title = "Unauthorized",
+        Status = StatusCodes.Status401Unauthorized,
+        Detail = "Token is expired or invalid."
+    });
     public async Task<ActionResult<PlayerResponse>> UpdateDisplayName(
         [FromBody] UpdateDisplayNameRequest request,
         CancellationToken cancellationToken)
@@ -557,20 +781,6 @@ public sealed class PlayerAuthController(
     }
 
     // เพิ่ม Helper Methods สำหรับจัดการ Error 401 และ 403 ภายในคลาสนี้
-    private Guid? GetCurrentUserId()
-    {
-        var subject = User.FindFirstValue(ClaimTypes.NameIdentifier) ?? User.FindFirstValue("sub");
-        return Guid.TryParse(subject, out var userId) ? userId : null;
-    }
-
-    private UnauthorizedObjectResult UnauthorizedProblem() => Unauthorized(new ProblemDetails
-    {
-        Type = "https://tools.ietf.org/html/rfc7807",
-        Title = "Unauthorized",
-        Status = StatusCodes.Status401Unauthorized,
-        Detail = "Token is expired or invalid."
-    });
-
     private ObjectResult ForbiddenProblem() => StatusCode(StatusCodes.Status403Forbidden, new ProblemDetails
     {
         Type = "https://tools.ietf.org/html/rfc7807",
@@ -649,4 +859,28 @@ public sealed class PlayerAuthController(
         int JoinedDays,
         int RunsPlayed,
         string AvatarUrl);
+
+    public sealed record RegisterMemberRequest(
+        [Required]
+        [EmailAddress]
+        string Email,
+        [Required]
+        [RegularExpression(@"^\d{4,6}$", ErrorMessage = "PIN must be 4-6 digits.")]
+        string Pin,
+        [Required]
+        [StringLength(24, MinimumLength = 2, ErrorMessage = "Display name must be between 2 and 24 characters.")]
+        string DisplayName);
+
+    public sealed record MemberLoginRequest(
+        [Required]
+        [EmailAddress]
+        string Email,
+        [Required]
+        [RegularExpression(@"^\d{4,6}$", ErrorMessage = "PIN must be 4-6 digits.")]
+        string Pin);
+
+    public sealed record MemberAuthResponse(
+        string Token,
+        string RefreshToken,
+        PlayerResponse Player);
 }
