@@ -690,9 +690,26 @@ public sealed class GameController(
         var userId = GetCurrentUserId();
         if (userId == null) return UnauthorizedProblem();
 
-        var user = await database.Users.AsNoTracking().SingleOrDefaultAsync(u => u.Id == userId, cancellationToken);
+        // ใช้ Track เพื่อให้อัปเดต Energy ได้
+        var user = await database.Users.SingleOrDefaultAsync(u => u.Id == userId, cancellationToken);
         if (user is null) return UnauthorizedProblem();
         if (user.IsSuspended) return ForbiddenProblem();
+
+        // ตรวจสอบ Energy
+        if (user.Energy <= 0)
+        {
+            return Conflict(new ProblemDetails
+            {
+                Type = "https://tools.ietf.org/html/rfc7807",
+                Title = "Insufficient Energy",
+                Status = StatusCodes.Status409Conflict,
+                Detail = "พลังงานไม่พอ ต้องเติม Energy ก่อนเล่น"
+            });
+        }
+
+        // หัก Energy 1 หน่วย
+        user.Energy -= 1;
+        user.UpdatedDate = DateTimeOffset.UtcNow;
 
         // ปิด session เก่า (ถ้ามี) ที่ยัง ACTIVE ค้างอยู่
         var staleSessions = await database.GameSessions
@@ -774,7 +791,7 @@ public sealed class GameController(
         await database.SaveChangesAsync(cancellationToken);
 
         var runId = session.PK.ToString();
-        logger.LogInformation(GameEvent, "Player {PlayerId} started a new run {RunId} (SessionPK: {SessionPK})", userId, runId, session.PK);
+        logger.LogInformation(GameEvent, "Player {PlayerId} started a new run {RunId} (SessionPK: {SessionPK}), Energy: {Energy}", userId, runId, session.PK, user.Energy);
 
         return Ok(new RunResponse(
             RunId: runId,
