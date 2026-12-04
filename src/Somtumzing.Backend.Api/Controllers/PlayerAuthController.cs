@@ -234,15 +234,16 @@ public sealed class PlayerAuthController(
 
              // ส่งคืน AuthSessionResponse หรือ GuestAuthResponse ตามที่ต้องการ
             return Ok(new GuestAuthResponse(
-                Token: accessToken, // ใช้ AccessToken ของจริงที่สร้างจาก AccessTokenService
+                Token: accessToken,
                 Player: new PlayerResponse(
                     Id: $"p_{user.Id:N}".Substring(0, 12),
                     Username: user.UserName,
                     DisplayName: user.DisplayName ?? user.UserName ?? "ผู้เล่นใหม่",
-                    Level: user.Level, // อนุพันธ์จาก totalServed (totalServed / 20 + 1)
-                    Coins: user.Coins,         // อ่านจาก Database จริง
-                    BestScore: user.BestScore, // อ่านจาก Database จริง
-                    TotalServed: user.TotalServed, // อ่านจาก Database จริง
+                    Level: user.Level,
+                    Coins: user.Coins,
+                    Diamonds: user.Diamonds,
+                    BestScore: user.BestScore,
+                    TotalServed: user.TotalServed,
                     Upgrades: await database.GetPlayerUpgradeLevelsAsync(user.Id, cancellationToken),
                     CreatedAt: user.CreatedAtUtc.ToString("yyyy-MM-ddTHH:mm:ss.fffZ"),
                     AvatarUrl: "/assets/images/avatars/default.png"
@@ -570,13 +571,13 @@ public sealed class PlayerAuthController(
                     DisplayName: user.DisplayName ?? user.UserName ?? "สมาชิกใหม่",
                     Level: user.Level,
                     Coins: user.Coins,
+                    Diamonds: user.Diamonds,
                     BestScore: user.BestScore,
                     TotalServed: user.TotalServed,
                     Upgrades: await database.GetPlayerUpgradeLevelsAsync(user.Id, cancellationToken),
                     CreatedAt: user.CreatedAtUtc.ToString("yyyy-MM-ddTHH:mm:ss.fffZ"),
                     AvatarUrl: "/assets/images/avatars/default.png"
-                )
-            ));
+                )));
         }
         catch (Exception ex)
         {
@@ -668,13 +669,13 @@ public sealed class PlayerAuthController(
                     DisplayName: user.DisplayName ?? user.UserName ?? "สมาชิก",
                     Level: user.Level,
                     Coins: user.Coins,
+                    Diamonds: user.Diamonds,
                     BestScore: user.BestScore,
                     TotalServed: user.TotalServed,
                     Upgrades: await database.GetPlayerUpgradeLevelsAsync(user.Id, cancellationToken),
                     CreatedAt: user.CreatedAtUtc.ToString("yyyy-MM-ddTHH:mm:ss.fffZ"),
                     AvatarUrl: "/assets/images/avatars/default.png"
-                )
-            ));
+                )));
         }
         catch (Exception ex)
         {
@@ -770,8 +771,9 @@ public sealed class PlayerAuthController(
             Id: $"p_{user.Id:N}".Substring(0, 12),
             Username: user.UserName,
             DisplayName: user.DisplayName ?? user.UserName ?? "ผู้เล่นใหม่",
-            Level: user.Level, // อนุพันธ์จาก totalServed (totalServed / 20 + 1)
+            Level: user.Level,
             Coins: user.Coins,
+            Diamonds: user.Diamonds,
             BestScore: user.BestScore,
             TotalServed: user.TotalServed,
             Upgrades: await database.GetPlayerUpgradeLevelsAsync(user.Id, cancellationToken),
@@ -830,6 +832,7 @@ public sealed class PlayerAuthController(
         string DisplayName,
         int Level,
         int Coins,
+        int Diamonds,
         int BestScore,
         int TotalServed,
         Dictionary<string, int> Upgrades,

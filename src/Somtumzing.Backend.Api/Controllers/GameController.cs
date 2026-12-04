@@ -647,8 +647,9 @@ public sealed class GameController(
                 Id: $"p_{user.Id:N}".Substring(0, 12),
                 Username: user.UserName,
                 DisplayName: user.DisplayName ?? user.UserName ?? "ผู้เล่นใหม่",
-                Level: user.Level, // อนุพันธ์จาก totalServed (totalServed / 20 + 1)
+                Level: user.Level,
                 Coins: user.Coins,
+                Diamonds: user.Diamonds,
                 Energy: user.Energy,
                 BestScore: user.BestScore,
                 TotalServed: user.TotalServed,
@@ -1013,11 +1014,12 @@ public sealed class GameController(
             Id: $"p_{user.Id:N}".Substring(0, 12),
             Username: user.UserName,
             DisplayName: user.DisplayName ?? user.UserName ?? "ผู้เล่นใหม่",
-            Level: user.Level, // อนุพันธ์จาก totalServed (totalServed / 20 + 1)
-            Coins: user.Coins,             // อ่านค่าจริงจาก Database
-            Energy: user.Energy,           // อ่านค่าจริงจาก Database
-            BestScore: user.BestScore,     // อ่านค่าจริงจาก Database
-            TotalServed: user.TotalServed, // อ่านค่าจริงจาก Database
+            Level: user.Level,
+            Coins: user.Coins,
+            Diamonds: user.Diamonds,
+            Energy: user.Energy,
+            BestScore: user.BestScore,
+            TotalServed: user.TotalServed,
             Upgrades: await database.GetPlayerUpgradeLevelsAsync(userId.Value, cancellationToken),
             CreatedAt: user.CreatedAtUtc.ToString("yyyy-MM-ddTHH:mm:ss") + "Z",
             AvatarUrl: "/assets/images/avatars/default.png",
@@ -1048,13 +1050,14 @@ public sealed class GameController(
 
             int joinedDays = Math.Max(1, (int)(DateTimeOffset.UtcNow - user.CreatedAtUtc).TotalDays);
 
-var response = new ProfileResponse(
+            var response = new ProfileResponse(
                 Id: $"p_{user.Id:N}".Substring(0, 12),
                 DisplayName: user.DisplayName ?? user.UserName ?? $"ร้านใหม่ #{user.Id.ToString("N").Substring(0, 4).ToUpper()}",
-                Level: user.Level, // อนุพันธ์จาก totalServed (totalServed / 20 + 1)
-                Coins: user.Coins,         // อ่านค่า Coins จริงจาก Database
-                BestScore: user.BestScore, // อ่านค่า BestScore จริงจาก Database
-                TotalServed: user.TotalServed, // อ่านค่า TotalServed จริงจาก Database
+                Level: user.Level,
+                Coins: user.Coins,
+                Diamonds: user.Diamonds,
+                BestScore: user.BestScore,
+                TotalServed: user.TotalServed,
                 Upgrades: await database.GetPlayerUpgradeLevelsAsync(userId.Value, cancellationToken),
                 CreatedAt: user.CreatedAtUtc.ToString("yyyy-MM-ddTHH:mm:ss.fffZ"),
                 JoinedDays: joinedDays,
@@ -1172,8 +1175,9 @@ var response = new ProfileResponse(
                 c.ImageUrl ?? "/assets/images/cosmetics/default.png")).ToList();
 
             var response = new InventoryResponse(
-                Energy: user.Energy,   // ดึงจากฟิลด์ Energy จริงในตาราง Users
+                Energy: user.Energy,
                 MaxEnergy: 10,
+                Diamonds: user.Diamonds,
                 Ingredients: ingredientsDict,
                 Cosmetics: cosmeticsList);
 
@@ -1193,24 +1197,225 @@ var response = new ProfileResponse(
                 Instance = HttpContext.Request.Path
             });
         }
+        }
+
+    // ==========================================
+    // GET /api/v1/modifiers (ความป่วน/การ์ดซาบอตาจที่ใช้ได้)
+    // ==========================================
+    [HttpGet("modifiers")]
+    [ProducesResponseType(typeof(ModifiersResponse), StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType(StatusCodes.Status403Forbidden)]
+    public async Task<ActionResult<ModifiersResponse>> GetModifiers(CancellationToken cancellationToken)
+    {
+        try
+        {
+            var userId = GetCurrentUserId();
+            if (userId == null) return UnauthorizedProblem();
+
+            var user = await database.Users.AsNoTracking().SingleOrDefaultAsync(u => u.Id == userId, cancellationToken);
+            if (user is null) return UnauthorizedProblem();
+            if (user.IsSuspended) return ForbiddenProblem();
+
+            // ดึง SabotageCards ที่ PUBLISHED และ RulesetKey = DEFAULT
+            var cards = await database.SabotageCards
+                .AsNoTracking()
+                .Where(c => c.Status == "PUBLISHED" && c.RulesetKey == "DEFAULT")
+                .OrderBy(c => c.Tier)
+                .ThenBy(c => c.CardKey)
+                .ToListAsync(cancellationToken);
+
+            var modifiers = cards.Select(c => new ModifierItem(
+                Id: c.CardKey,
+                Name: c.DisplayName,
+                Kind: c.Kind,
+                Tier: c.Tier ?? 1,
+                EnergyCostPct: c.EnergyCostPct,
+                EffectDurationSeconds: c.EffectDurationSeconds,
+                CounterActionCode: c.CounterActionCode ?? string.Empty,
+                EffectConfig: c.EffectConfig)).ToList();
+
+            return Ok(new ModifiersResponse(modifiers));
+        }
+        catch (Exception ex)
+        {
+            logger.LogError(ex, "Error fetching modifiers.");
+            return StatusCode(500, new ProblemDetails { Title = "Backend Error", Detail = "Failed to load modifiers." });
+        }
     }
 
-    // // ==========================================
-    // // POST /api/v1/missions/{missionId}/claim (เคลมรางวัลภารกิจ)
-    // // ==========================================
-    // [HttpPost("missions/{missionId}/claim")]
-    // [ProducesResponseType(typeof(ClaimMissionResponse), StatusCodes.Status200OK)]
-    // [ProducesResponseType(StatusCodes.Status400BadRequest)]
-    // [ProducesResponseType(StatusCodes.Status401Unauthorized)]
-    // [ProducesResponseType(StatusCodes.Status403Forbidden)]
-    // [ProducesResponseType(StatusCodes.Status404NotFound)]
-    // [ProducesResponseType(StatusCodes.Status409Conflict)]
-    // public async Task<ActionResult<ClaimMissionResponse>> ClaimMission(
-    //     string missionId,
-    //     CancellationToken cancellationToken)
-    // {
-    //     try
-    //     {
+    // ==========================================
+    // GET /api/v1/stages (พื้นที่ขาย/เวทีทั้งหมด)
+    // ==========================================
+    [HttpGet("stages")]
+    [ProducesResponseType(typeof(StagesResponse), StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType(StatusCodes.Status403Forbidden)]
+    public async Task<ActionResult<StagesResponse>> GetStages(CancellationToken cancellationToken)
+    {
+        try
+        {
+            var userId = GetCurrentUserId();
+            if (userId == null) return UnauthorizedProblem();
+
+            var user = await database.Users.AsNoTracking().SingleOrDefaultAsync(u => u.Id == userId, cancellationToken);
+            if (user is null) return UnauthorizedProblem();
+            if (user.IsSuspended) return ForbiddenProblem();
+
+            // ดึง Stages ที่ PUBLISHED พร้อม StageConfigs
+            var stages = await database.Stages
+                .AsNoTracking()
+                .Where(s => s.Status == "PUBLISHED")
+                .OrderBy(s => s.SortOrder)
+                .ToListAsync(cancellationToken);
+
+            var stageItems = new List<StageItem>();
+            foreach (var stage in stages)
+            {
+                var configs = await database.StageConfigs
+                    .AsNoTracking()
+                    .Where(sc => sc.StagePK == stage.PK && sc.Status == "PUBLISHED")
+                    .OrderBy(sc => sc.ConfigVersion)
+                    .ToListAsync(cancellationToken);
+
+                var configItems = configs.Select(c => new StageConfigItem(
+                    ConfigVersion: c.ConfigVersion,
+                    RulesetKey: c.RulesetKey,
+                    DurationSeconds: c.DurationSeconds,
+                    TargetSalesAmount: c.TargetSalesAmount ?? 0,
+                    MaxTableCapacity: c.MaxTableCapacity,
+                    DeliveryQueueLimit: c.DeliveryQueueLimit,
+                    RawMaterialCostRate: c.RawMaterialCostRate ?? 0,
+                    ChaosConfig: c.ChaosConfig)).ToList();
+
+                stageItems.Add(new StageItem(
+                    Id: stage.StageKey,
+                    Name: stage.DisplayName,
+                    SortOrder: stage.SortOrder,
+                    RequiredUnlockStars: stage.RequiredUnlockStars,
+                    Configs: configItems));
+            }
+
+            return Ok(new StagesResponse(stageItems));
+        }
+        catch (Exception ex)
+        {
+            logger.LogError(ex, "Error fetching stages.");
+            return StatusCode(500, new ProblemDetails { Title = "Backend Error", Detail = "Failed to load stages." });
+        }
+    }
+
+    // ==========================================
+    // POST /api/v1/inventory/refill (เติมพลังงานด้วย Diamond หรือ Coins)
+    // ==========================================
+    [HttpPost("inventory/refill")]
+    [ProducesResponseType(typeof(EnergyRefillResponse), StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType(StatusCodes.Status403Forbidden)]
+    [ProducesResponseType(StatusCodes.Status409Conflict)]
+    public async Task<ActionResult<EnergyRefillResponse>> RefillEnergy(
+        [FromBody] EnergyRefillRequest request,
+        CancellationToken cancellationToken)
+    {
+        try
+        {
+            var userId = GetCurrentUserId();
+            if (userId == null) return UnauthorizedProblem();
+
+            if (!ModelState.IsValid)
+            {
+                return ValidationProblem(new ValidationProblemDetails(ModelState)
+                {
+                    Type = "https://tools.ietf.org/html/rfc7807",
+                    Title = "Bad Request",
+                    Status = StatusCodes.Status400BadRequest,
+                    Detail = "Currency must be 'diamonds' or 'coins'."
+                });
+            }
+
+            var user = await database.Users.SingleOrDefaultAsync(u => u.Id == userId, cancellationToken);
+            if (user is null) return UnauthorizedProblem();
+            if (user.IsSuspended) return ForbiddenProblem();
+
+            const int maxEnergy = 10;
+            const int energyPerRefill = 10;
+            const int diamondCost = 10;
+            const int coinCost = 100;
+
+            if (user.Energy >= maxEnergy)
+            {
+                return Conflict(new ProblemDetails
+                {
+                    Type = "https://tools.ietf.org/html/rfc7807",
+                    Title = "Energy Full",
+                    Status = StatusCodes.Status409Conflict,
+                    Detail = "Energy is already full."
+                });
+            }
+
+            var currency = request.Currency.ToLowerInvariant();
+            int newEnergy = Math.Min(user.Energy + energyPerRefill, maxEnergy);
+
+            if (currency == "diamonds")
+            {
+                if (user.Diamonds < diamondCost)
+                {
+                    return Conflict(new ProblemDetails
+                    {
+                        Type = "https://tools.ietf.org/html/rfc7807",
+                        Title = "Insufficient Diamonds",
+                        Status = StatusCodes.Status409Conflict,
+                        Detail = $"Need {diamondCost} diamonds, have {user.Diamonds}."
+                    });
+                }
+                user.Diamonds -= diamondCost;
+            }
+            else if (currency == "coins")
+            {
+                if (user.Coins < coinCost)
+                {
+                    return Conflict(new ProblemDetails
+                    {
+                        Type = "https://tools.ietf.org/html/rfc7807",
+                        Title = "Insufficient Coins",
+                        Status = StatusCodes.Status409Conflict,
+                        Detail = $"Need {coinCost} coins, have {user.Coins}."
+                    });
+                }
+                var oldCoins = user.Coins;
+                user.Coins -= coinCost;
+                await SyncWalletBalanceAsync(user.Id, oldCoins, user.Coins, cancellationToken);
+            }
+            else
+            {
+                return ValidationProblem(new ValidationProblemDetails(ModelState)
+                {
+                    Type = "https://tools.ietf.org/html/rfc7807",
+                    Title = "Bad Request",
+                    Status = StatusCodes.Status400BadRequest,
+                    Detail = "Currency must be 'diamonds' or 'coins'."
+                });
+            }
+
+            user.Energy = newEnergy;
+            user.UpdatedDate = DateTimeOffset.UtcNow;
+
+            await database.SaveChangesAsync(cancellationToken);
+
+            logger.LogInformation(GameEvent, "Player {PlayerId} refilled energy using {Currency}. Energy: {Energy}", userId, currency, newEnergy);
+
+            return Ok(new EnergyRefillResponse(
+                Energy: newEnergy,
+                Diamonds: user.Diamonds,
+                Coins: user.Coins));
+        }
+        catch (Exception ex)
+        {
+            logger.LogError(ex, "Error refilling energy.");
+            return StatusCode(500, new ProblemDetails { Title = "Backend Error", Detail = "Failed to refill energy." });
+        }
+    }
     //         var userId = GetCurrentUserId();
     //         if (userId == null) return UnauthorizedProblem();
 
@@ -1864,6 +2069,7 @@ var response = new ProfileResponse(
      public sealed record InventoryResponse(
         int Energy,
         int MaxEnergy,
+        int Diamonds,
         Dictionary<string, int> Ingredients,
         List<CosmeticItem> Cosmetics);
 
@@ -1897,6 +2103,7 @@ var response = new ProfileResponse(
         string DisplayName,
         int Level,
         int Coins,
+        int Diamonds,
         int Energy,
         int BestScore,
         int TotalServed,
@@ -1911,6 +2118,7 @@ var response = new ProfileResponse(
         string DisplayName,
         int Level,
         int Coins,
+        int Diamonds,
         int BestScore,
         int TotalServed,
         Dictionary<string, int> Upgrades,
@@ -1954,4 +2162,41 @@ var response = new ProfileResponse(
         bool IsClaimed,
         string RewardConfig,
         string ImageUrl);
+
+    // DTO Records สำหรับ Modifiers (ความป่วน/การ์ดซาบอตาจ)
+    public sealed record ModifierItem(
+        string Id,
+        string Name,
+        string Kind,
+        short Tier,
+        decimal EnergyCostPct,
+        decimal EffectDurationSeconds,
+        string CounterActionCode,
+        string EffectConfig);
+    public sealed record ModifiersResponse(List<ModifierItem> Modifiers);
+
+    // DTO Records สำหรับ Stages (พื้นที่ขาย/เวที)
+    public sealed record StageConfigItem(
+        int ConfigVersion,
+        string RulesetKey,
+        int DurationSeconds,
+        decimal TargetSalesAmount,
+        int MaxTableCapacity,
+        int DeliveryQueueLimit,
+        decimal RawMaterialCostRate,
+        string ChaosConfig);
+    public sealed record StageItem(
+        string Id,
+        string Name,
+        int SortOrder,
+        int RequiredUnlockStars,
+        List<StageConfigItem> Configs);
+    public sealed record StagesResponse(List<StageItem> Stages);
+
+    // DTO Records สำหรับ Energy Refill
+    public sealed record EnergyRefillRequest(
+        [Required]
+        [RegularExpression("^(diamonds|coins)$", ErrorMessage = "Currency must be 'diamonds' or 'coins'.")]
+        string Currency);
+    public sealed record EnergyRefillResponse(int Energy, int Diamonds, int Coins);
 }

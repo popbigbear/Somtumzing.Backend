@@ -21,6 +21,7 @@ public sealed class ApplicationUser : IdentityUser<Guid>
 
     // เพิ่มฟิลด์ใหม่สำหรับเก็บข้อมูลจริงของผู้เล่น
     public int Coins { get; set; } = 100;
+    public int Diamonds { get; set; } = 30;
     public int Energy { get; set; } = 10;
     public int BestScore { get; set; } = 0;
     public int TotalServed { get; set; } = 0;

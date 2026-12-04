@@ -252,6 +252,7 @@ public sealed class GameDbContext(DbContextOptions<GameDbContext> options)
                 .HasForeignKey(user => user.SuspendedByAdminId).OnDelete(DeleteBehavior.Restrict);
             entity.Property(user => user.PinHash).HasMaxLength(256);
             entity.Property(user => user.IsMember).HasDefaultValue(false).IsRequired();
+            entity.Property(user => user.Diamonds).HasDefaultValue(30).IsRequired();
             entity.HasIndex(user => user.Email).IsUnique().HasFilter("\"Email\" IS NOT NULL");
         });
     }
