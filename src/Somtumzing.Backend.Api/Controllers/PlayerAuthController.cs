@@ -1,6 +1,7 @@
 using System.ComponentModel.DataAnnotations;
 using System.Security.Claims;
 using System.Security.Cryptography;
+using System.Text.RegularExpressions;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Mvc;
@@ -701,18 +702,20 @@ public sealed class PlayerAuthController(
         Status = StatusCodes.Status401Unauthorized,
         Detail = "Token is expired or invalid."
     });
+    [Authorize(Roles = "Player")]
+    [HttpPatch("me")]
     public async Task<ActionResult<PlayerResponse>> UpdateDisplayName(
         [FromBody] UpdateDisplayNameRequest request,
         CancellationToken cancellationToken)
     {
-        if (!ModelState.IsValid)
+        if (request.DisplayName is null && request.Email is null && request.Pin is null)
         {
             return ValidationProblem(new ValidationProblemDetails(ModelState)
             {
                 Type = "https://tools.ietf.org/html/rfc7807",
                 Title = "Bad Request",
                 Status = StatusCodes.Status400BadRequest,
-                Detail = "Display name must be between 2 and 24 characters."
+                Detail = "ต้องระบุชื่อร้าน อีเมล หรือ PIN อย่างน้อยหนึ่งรายการ"
             });
         }
 
@@ -728,7 +731,6 @@ public sealed class PlayerAuthController(
             });
         }
 
-        var trimmedName = request.DisplayName.Trim();
         var user = await database.Users.SingleOrDefaultAsync(u => u.Id == userId, cancellationToken);
         if (user is null)
         {
@@ -752,8 +754,77 @@ public sealed class PlayerAuthController(
             });
         }
 
-        // อัปเดต Display Name
-        user.DisplayName = trimmedName;
+        bool changed = false;
+
+        if (request.DisplayName is not null)
+        {
+            var trimmedName = request.DisplayName.Trim();
+            if (trimmedName.Length < 2 || trimmedName.Length > 24)
+            {
+                return ValidationProblem(new ValidationProblemDetails(ModelState)
+                {
+                    Type = "https://tools.ietf.org/html/rfc7807",
+                    Title = "Bad Request",
+                    Status = StatusCodes.Status400BadRequest,
+                    Detail = "ชื่อร้านต้องมีความยาว 2–24 ตัวอักษร"
+                });
+            }
+            user.DisplayName = trimmedName;
+            changed = true;
+        }
+
+        if (request.Email is not null)
+        {
+            var trimmedEmail = request.Email.Trim();
+            if (!new EmailAddressAttribute().IsValid(trimmedEmail))
+            {
+                return ValidationProblem(new ValidationProblemDetails(ModelState)
+                {
+                    Type = "https://tools.ietf.org/html/rfc7807",
+                    Title = "Bad Request",
+                    Status = StatusCodes.Status400BadRequest,
+                    Detail = "รูปแบบอีเมลไม่ถูกต้อง"
+                });
+            }
+            var emailTaken = await database.Users.AnyAsync(u => u.Id != userId && u.Email == trimmedEmail, cancellationToken);
+            if (emailTaken)
+            {
+                return Conflict(new ProblemDetails
+                {
+                    Type = "https://tools.ietf.org/html/rfc7807",
+                    Title = "Conflict",
+                    Status = StatusCodes.Status409Conflict,
+                    Detail = "อีเมลนี้ถูกใช้งานแล้ว"
+                });
+            }
+            user.Email = trimmedEmail;
+            user.UserName = trimmedEmail;
+            user.IsMember = true;
+            changed = true;
+        }
+
+        if (request.Pin is not null)
+        {
+            if (!Regex.IsMatch(request.Pin, @"^\d{4,6}$"))
+            {
+                return ValidationProblem(new ValidationProblemDetails(ModelState)
+                {
+                    Type = "https://tools.ietf.org/html/rfc7807",
+                    Title = "Bad Request",
+                    Status = StatusCodes.Status400BadRequest,
+                    Detail = "PIN ต้องเป็นตัวเลข 4–6 หลักเท่านั้น"
+                });
+            }
+            var pinHasher = new PasswordHasher<ApplicationUser>();
+            user.PinHash = pinHasher.HashPassword(user, request.Pin);
+            changed = true;
+        }
+
+        if (!changed)
+        {
+            return Ok(await BuildPlayerResponseAsync(user, cancellationToken));
+        }
+
         var updateResult = await userManager.UpdateAsync(user);
         if (!updateResult.Succeeded)
         {
@@ -762,12 +833,18 @@ public sealed class PlayerAuthController(
                 Type = "https://tools.ietf.org/html/rfc7807",
                 Title = "Internal Server Error",
                 Status = StatusCodes.Status500InternalServerError,
-                Detail = "Failed to update display name."
+                Detail = "Failed to update profile."
             });
         }
 
-        // คืนค่าข้อมูลจริงจาก Database ทั้งหมด เพื่อให้ Response ตรงกับ GET /players/me ทุกประการ
-        return Ok(new PlayerResponse(
+        await database.SaveChangesAsync(cancellationToken);
+
+        return Ok(await BuildPlayerResponseAsync(user, cancellationToken));
+    }
+
+    private async Task<PlayerResponse> BuildPlayerResponseAsync(ApplicationUser user, CancellationToken cancellationToken)
+    {
+        return new PlayerResponse(
             Id: $"p_{user.Id:N}".Substring(0, 12),
             Username: user.UserName,
             DisplayName: user.DisplayName ?? user.UserName ?? "ผู้เล่นใหม่",
@@ -778,8 +855,8 @@ public sealed class PlayerAuthController(
             TotalServed: user.TotalServed,
             Upgrades: await database.GetPlayerUpgradeLevelsAsync(user.Id, cancellationToken),
             CreatedAt: user.CreatedAtUtc.ToString("yyyy-MM-ddTHH:mm:ss.fffZ"),
-            AvatarUrl: "/assets/images/avatars/default.png"
-        ));
+            AvatarUrl: user.AvatarUrl ?? "/assets/images/avatars/default.png"
+        );
     }
 
     // เพิ่ม Helper Methods สำหรับจัดการ Error 401 และ 403 ภายในคลาสนี้
@@ -840,9 +917,9 @@ public sealed class PlayerAuthController(
         string AvatarUrl);
 
     public sealed record UpdateDisplayNameRequest(
-    [Required]
-    [StringLength(24, MinimumLength = 2, ErrorMessage = "Display name must be between 2 and 24 characters.")]
-    string DisplayName);
+        string? DisplayName = null,
+        string? Email = null,
+        string? Pin = null);
 
     public sealed class RefreshRequest
     {
