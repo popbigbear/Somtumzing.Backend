@@ -1250,7 +1250,8 @@ public sealed class GameController(
                 EnergyCostPct: c.EnergyCostPct,
                 EffectDurationSeconds: c.EffectDurationSeconds,
                 CounterActionCode: c.CounterActionCode ?? string.Empty,
-                EffectConfig: c.EffectConfig)).ToList();
+                EffectConfig: c.EffectConfig,
+                ImageUrl: c.ImageUrl ?? GetDefaultModifierImage(c.Kind))).ToList();
 
             return Ok(new ModifiersResponse(modifiers));
         }
@@ -1259,6 +1260,22 @@ public sealed class GameController(
             logger.LogError(ex, "Error fetching modifiers.");
             return StatusCode(500, new ProblemDetails { Title = "Backend Error", Detail = "Failed to load modifiers." });
         }
+    }
+
+    private static string GetDefaultModifierImage(string kind)
+    {
+        return kind switch
+        {
+            "distraction" => "/assets/images/modifiers/fly_swarm.png",
+            "environment" => "/assets/images/modifiers/environment.png",
+            "resource" => "/assets/images/modifiers/resource.png",
+            "customer" => "/assets/images/modifiers/customer.png",
+            "penalty" => "/assets/images/modifiers/penalty.png",
+            "direct" => "/assets/images/modifiers/direct.png",
+            "equipment" => "/assets/images/modifiers/equipment.png",
+            "logistics" => "/assets/images/modifiers/logistics.png",
+            _ => "/assets/images/modifiers/default.png"
+        };
     }
 
     // ==========================================
@@ -2203,7 +2220,8 @@ public sealed class GameController(
         decimal EnergyCostPct,
         decimal EffectDurationSeconds,
         string CounterActionCode,
-        string EffectConfig);
+        string EffectConfig,
+        string? ImageUrl);
     public sealed record ModifiersResponse(List<ModifierItem> Modifiers);
 
     // DTO Records สำหรับ Stages (พื้นที่ขาย/เวที)

@@ -677,6 +677,7 @@ public sealed class SabotageCard : IGameDataEntity
     public string? CounterActionCode { get; set; }
     public string EffectConfig { get; set; } = "{}";
     public string RulesetKey { get; set; } = string.Empty;
+    public string? ImageUrl { get; set; }
 }
 
 public sealed class PlayerLoadout : IGameDataEntity
