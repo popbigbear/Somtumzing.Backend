@@ -1712,12 +1712,12 @@ public sealed class GameController(
     // POST /api/v1/daily-rewards/claim (รับรางวัลประจำวัน)
     // ==========================================
     [HttpPost("daily-rewards/claim")]
-    [ProducesResponseType(typeof(ClaimDailyRewardResponse), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(DailyRewardsResponse), StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status401Unauthorized)]
     [ProducesResponseType(StatusCodes.Status403Forbidden)]
     [ProducesResponseType(StatusCodes.Status409Conflict)]
     [ProducesResponseType(StatusCodes.Status500InternalServerError)]
-    public async Task<ActionResult<ClaimDailyRewardResponse>> ClaimDailyReward(CancellationToken cancellationToken)
+    public async Task<ActionResult<DailyRewardsResponse>> ClaimDailyReward(CancellationToken cancellationToken)
     {
         try
         {
@@ -1816,10 +1816,24 @@ public sealed class GameController(
 
             logger.LogInformation(GameEvent, "Player {PlayerId} claimed daily reward. Streak: {Streak}, Coins: {Coins}", playerPk, dailyState.CurrentStreak, rewardCoins);
 
-            return Ok(new ClaimDailyRewardResponse(
-                RewardCoins: rewardCoins,
-                CurrentStreak: dailyState.CurrentStreak,
-                TotalCoins: user.Coins));
+            // สร้างปฏิทินรางวัล 7 วันที่อัปเดตแล้ว
+            var rewards = new List<DailyRewardItem>
+            {
+                new(Day: 1, Coins: 100, Claimed: dailyState.CurrentStreak >= 1, Current: dailyState.CurrentStreak == 0, ImageUrl: "/assets/images/daily/default.png"),
+                new(Day: 2, Coins: 200, Claimed: dailyState.CurrentStreak >= 2, Current: dailyState.CurrentStreak == 1, ImageUrl: "/assets/images/daily/default.png"),
+                new(Day: 3, Coins: 300, Claimed: dailyState.CurrentStreak >= 3, Current: dailyState.CurrentStreak == 2, ImageUrl: "/assets/images/daily/default.png"),
+                new(Day: 4, Coins: 400, Claimed: dailyState.CurrentStreak >= 4, Current: dailyState.CurrentStreak == 3, ImageUrl: "/assets/images/daily/default.png"),
+                new(Day: 5, Coins: 500, Claimed: dailyState.CurrentStreak >= 5, Current: dailyState.CurrentStreak == 4, ImageUrl: "/assets/images/daily/default.png"),
+                new(Day: 6, Coins: 600, Claimed: dailyState.CurrentStreak >= 6, Current: dailyState.CurrentStreak == 5, ImageUrl: "/assets/images/daily/default.png"),
+                new(Day: 7, Coins: 700, Claimed: dailyState.CurrentStreak >= 7, Current: dailyState.CurrentStreak == 6, ImageUrl: "/assets/images/daily/default.png")
+            };
+
+            var displayStreak = dailyState.CurrentStreak == 0 ? 1 : dailyState.CurrentStreak;
+
+            return Ok(new DailyRewardsResponse(
+                Streak: displayStreak,
+                ClaimedToday: true,
+                Days: rewards));
         }
         catch (Exception ex)
         {
