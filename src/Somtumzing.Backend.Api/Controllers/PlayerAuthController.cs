@@ -851,21 +851,28 @@ public sealed class PlayerAuthController(
             return Ok(await BuildPlayerResponseAsync(user, cancellationToken));
         }
 
-        logger.LogInformation("Before userManager.UpdateAsync for {UserId}: UserName={UserName}, Email={Email}, IsMember={IsMember}", userId, user.UserName, user.Email, user.IsMember);
-
-        var updateResult = await userManager.UpdateAsync(user);
-        logger.LogInformation("userManager.UpdateAsync result for {UserId}: Succeeded={Succeeded}", userId, updateResult.Succeeded);
-        if (!updateResult.Succeeded)
+        // ต้องใช้ userManager.UpdateAsync เฉพาะเมื่อมีการเปลี่ยน Email หรือ Pin (ต้องการ Identity validation)
+        // สำหรับ DisplayName เท่านั้น ให้ใช้ EF Core SaveChangesAsync โดยตรงเพื่อหลีกเลี่ยง UserName uniqueness check
+        bool needsIdentityUpdate = !string.IsNullOrWhiteSpace(request.Email) || !string.IsNullOrWhiteSpace(request.Pin);
+        
+        if (needsIdentityUpdate)
         {
-            var errors = string.Join("; ", updateResult.Errors.Select(e => $"{e.Code}: {e.Description}"));
-            logger.LogError("userManager.UpdateAsync failed for {UserId}: {Errors}", userId, errors);
-            return StatusCode(StatusCodes.Status500InternalServerError, new ProblemDetails
+            logger.LogInformation("Before userManager.UpdateAsync for {UserId}: UserName={UserName}, Email={Email}, IsMember={IsMember}", userId, user.UserName, user.Email, user.IsMember);
+
+            var updateResult = await userManager.UpdateAsync(user);
+            logger.LogInformation("userManager.UpdateAsync result for {UserId}: Succeeded={Succeeded}", userId, updateResult.Succeeded);
+            if (!updateResult.Succeeded)
             {
-                Type = "https://tools.ietf.org/html/rfc7807",
-                Title = "Internal Server Error",
-                Status = StatusCodes.Status500InternalServerError,
-                Detail = "Failed to update profile."
-            });
+                var errors = string.Join("; ", updateResult.Errors.Select(e => $"{e.Code}: {e.Description}"));
+                logger.LogError("userManager.UpdateAsync failed for {UserId}: {Errors}", userId, errors);
+                return StatusCode(StatusCodes.Status500InternalServerError, new ProblemDetails
+                {
+                    Type = "https://tools.ietf.org/html/rfc7807",
+                    Title = "Internal Server Error",
+                    Status = StatusCodes.Status500InternalServerError,
+                    Detail = "Failed to update profile."
+                });
+            }
         }
 
         logger.LogInformation("Saving database changes for {UserId}", userId);
