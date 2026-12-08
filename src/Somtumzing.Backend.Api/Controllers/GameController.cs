@@ -25,6 +25,11 @@ public sealed class GameController(
     // เพิ่ม EventId สำหรับ Mission ตามมาตรฐาน Logging
     private static readonly EventId MissionEvent = new(7001, "MissionCoreEvent");
 
+    // Energy Recovery Constants
+    private const int MaxEnergy = 10;
+    private const int EnergyRecoveryPerHour = 1;
+    private static readonly TimeSpan EnergyRecoveryInterval = TimeSpan.FromHours(1);
+
     // Helper: Sync wallet balance with user coins
     private async Task SyncWalletBalanceAsync(Guid userId, decimal oldCoins, decimal newCoins, CancellationToken cancellationToken)
     {
@@ -1022,9 +1027,13 @@ public sealed class GameController(
         var userId = GetCurrentUserId();
         if (userId == null) return UnauthorizedProblem();
 
-        var user = await database.Users.AsNoTracking().SingleOrDefaultAsync(u => u.Id == userId, cancellationToken);
+        var user = await database.Users.SingleOrDefaultAsync(u => u.Id == userId, cancellationToken);
         if (user is null) return UnauthorizedProblem();
         if (user.IsSuspended) return ForbiddenProblem();
+
+        // 🔋 Energy Recovery
+        await RecoverEnergyAsync(user, cancellationToken);
+        await database.SaveChangesAsync(cancellationToken);
 
         // อ่านและส่งคืนข้อมูลจริงจาก Database
         return Ok(new FullPlayerResponse(
@@ -1059,11 +1068,14 @@ public sealed class GameController(
             if (userId == null) return UnauthorizedProblem();
 
             var user = await database.Users
-                .AsNoTracking()
                 .SingleOrDefaultAsync(u => u.Id == userId.Value, cancellationToken);
 
             if (user is null) return UnauthorizedProblem();
             if (user.IsSuspended) return ForbiddenProblem();
+
+            // 🔋 Energy Recovery
+            await RecoverEnergyAsync(user, cancellationToken);
+            await database.SaveChangesAsync(cancellationToken);
 
             int joinedDays = Math.Max(1, (int)(DateTimeOffset.UtcNow - user.CreatedAtUtc).TotalDays);
 
@@ -1073,6 +1085,8 @@ public sealed class GameController(
                 Level: user.Level,
                 Coins: user.Coins,
                 Diamonds: user.Diamonds,
+                Energy: user.Energy,
+                MaxEnergy: MaxEnergy,
                 BestScore: user.BestScore,
                 TotalServed: user.TotalServed,
                 Upgrades: await database.GetPlayerUpgradeLevelsAsync(userId.Value, cancellationToken),
@@ -1102,10 +1116,42 @@ public sealed class GameController(
     
 
     // Helper Methods สำหรับ RFC 7807 Errors
+    private static readonly EventId ChaosTriggeredEvent = new(1002, "ChaosTriggered");
+    private static readonly EventId ShopEvent = new(1003, "ShopEvent");
+
     private Guid? GetCurrentUserId()
     {
         var subject = User.FindFirstValue(ClaimTypes.NameIdentifier) ?? User.FindFirstValue("sub");
         return Guid.TryParse(subject, out var userId) ? userId : null;
+    }
+
+    /// <summary>
+    /// คำนวณและอัปเดต Energy ตามเวลาที่ผ่านไป (Recovery ทุก 1 ชั่วโมง = +1 Energy จนถึง Max)
+    /// </summary>
+    private async Task RecoverEnergyAsync(ApplicationUser user, CancellationToken cancellationToken)
+    {
+        var now = DateTimeOffset.UtcNow;
+        
+        // หากยังไม่เคยมีการ recovery ให้ตั้งค่าเป็นตอนนี้
+        if (user.LastEnergyRecoveryAt == null)
+        {
+            user.LastEnergyRecoveryAt = now;
+            return;
+        }
+
+        var elapsed = now - user.LastEnergyRecoveryAt.Value;
+        var hoursElapsed = (int)elapsed.TotalHours;
+        
+        if (hoursElapsed >= 1 && user.Energy < MaxEnergy)
+        {
+            var energyToRecover = Math.Min(hoursElapsed, MaxEnergy - user.Energy);
+            user.Energy += energyToRecover;
+            user.LastEnergyRecoveryAt = user.LastEnergyRecoveryAt.Value.AddHours(hoursElapsed);
+            user.UpdatedDate = now;
+            
+            logger.LogInformation("Energy recovered for user {UserId}: +{Recovered} (now {Energy}/{MaxEnergy})", 
+                user.Id, energyToRecover, user.Energy, MaxEnergy);
+        }
     }
 
     private UnauthorizedObjectResult UnauthorizedProblem() => Unauthorized(new ProblemDetails
@@ -1145,6 +1191,10 @@ public sealed class GameController(
 
             if (user is null) return UnauthorizedProblem();
             if (user.IsSuspended) return ForbiddenProblem();
+
+            // 🔋 Energy Recovery: คำนวณและเพิ่ม Energy ตามเวลาที่ผ่านไป
+            await RecoverEnergyAsync(user, cancellationToken);
+            await database.SaveChangesAsync(cancellationToken);
 
             // 1. ดึงข้อมูลส่วนผสม (Ingredients) จาก Database ของผู้เล่น
             var playerIngredients = await database.PlayerIngredients
@@ -1193,7 +1243,7 @@ public sealed class GameController(
 
             var response = new InventoryResponse(
                 Energy: user.Energy,
-                MaxEnergy: 10,
+                MaxEnergy: MaxEnergy,
                 Diamonds: user.Diamonds,
                 Ingredients: ingredientsDict,
                 Cosmetics: cosmeticsList);
@@ -2167,6 +2217,8 @@ public sealed class GameController(
         int Level,
         int Coins,
         int Diamonds,
+        int Energy,
+        int MaxEnergy,
         int BestScore,
         int TotalServed,
         Dictionary<string, int> Upgrades,

@@ -40,4 +40,7 @@ public sealed class ApplicationUser : IdentityUser<Guid>
 
     // Avatar/Profile image URL
     public string? AvatarUrl { get; set; }
+
+    // Energy recovery tracking
+    public DateTimeOffset? LastEnergyRecoveryAt { get; set; }
 }
