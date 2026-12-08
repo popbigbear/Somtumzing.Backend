@@ -731,6 +731,8 @@ public sealed class PlayerAuthController(
             });
         }
 
+        logger.LogInformation("UpdateDisplayName request for {UserId}: DisplayName={DisplayName}, Email={Email}, PinProvided={PinProvided}", userId, request.DisplayName, request.Email, request.Pin != null);
+
         var user = await database.Users.SingleOrDefaultAsync(u => u.Id == userId, cancellationToken);
         if (user is null)
         {
@@ -773,7 +775,7 @@ public sealed class PlayerAuthController(
             changed = true;
         }
 
-        if (request.Email is not null)
+        if (!string.IsNullOrWhiteSpace(request.Email))
         {
             var trimmedEmail = request.Email.Trim();
             if (!new EmailAddressAttribute().IsValid(trimmedEmail))
@@ -786,6 +788,8 @@ public sealed class PlayerAuthController(
                     Detail = "รูปแบบอีเมลไม่ถูกต้อง"
                 });
             }
+            
+            // ตรวจสอบ Email ซ้ำ
             var emailTaken = await database.Users.AnyAsync(u => u.Id != userId && u.Email == trimmedEmail, cancellationToken);
             if (emailTaken)
             {
@@ -797,10 +801,31 @@ public sealed class PlayerAuthController(
                     Detail = "อีเมลนี้ถูกใช้งานแล้ว"
                 });
             }
-            user.Email = trimmedEmail;
-            user.UserName = trimmedEmail;
-            user.IsMember = true;
-            changed = true;
+
+            // อัปเดต UserName เฉพาะเมื่อ Email เปลี่ยนจริง และตรวจสอบ UserName uniqueness
+            if (!string.Equals(user.Email, trimmedEmail, StringComparison.OrdinalIgnoreCase))
+            {
+                var userNameTaken = await database.Users.AnyAsync(u => u.Id != userId && u.UserName == trimmedEmail, cancellationToken);
+                if (userNameTaken)
+                {
+                    return Conflict(new ProblemDetails
+                    {
+                        Type = "https://tools.ietf.org/html/rfc7807",
+                        Title = "Conflict",
+                        Status = StatusCodes.Status409Conflict,
+                        Detail = "ชื่อผู้ใช้นี้ถูกใช้งานแล้ว"
+                    });
+                }
+                logger.LogInformation("Updating user {UserId}: setting Email={Email}, UserName={UserName} (was {OldUserName})", userId, trimmedEmail, trimmedEmail, user.UserName);
+                user.Email = trimmedEmail;
+                user.UserName = trimmedEmail;
+                user.IsMember = true;
+                changed = true;
+            }
+            else
+            {
+                logger.LogInformation("Email unchanged for user {UserId}, skipping UserName update", userId);
+            }
         }
 
         if (request.Pin is not null)
@@ -822,12 +847,18 @@ public sealed class PlayerAuthController(
 
         if (!changed)
         {
+            logger.LogInformation("No changes made for user {UserId}, returning current profile", userId);
             return Ok(await BuildPlayerResponseAsync(user, cancellationToken));
         }
 
+        logger.LogInformation("Before userManager.UpdateAsync for {UserId}: UserName={UserName}, Email={Email}, IsMember={IsMember}", userId, user.UserName, user.Email, user.IsMember);
+
         var updateResult = await userManager.UpdateAsync(user);
+        logger.LogInformation("userManager.UpdateAsync result for {UserId}: Succeeded={Succeeded}", userId, updateResult.Succeeded);
         if (!updateResult.Succeeded)
         {
+            var errors = string.Join("; ", updateResult.Errors.Select(e => $"{e.Code}: {e.Description}"));
+            logger.LogError("userManager.UpdateAsync failed for {UserId}: {Errors}", userId, errors);
             return StatusCode(StatusCodes.Status500InternalServerError, new ProblemDetails
             {
                 Type = "https://tools.ietf.org/html/rfc7807",
@@ -837,9 +868,15 @@ public sealed class PlayerAuthController(
             });
         }
 
+        logger.LogInformation("Saving database changes for {UserId}", userId);
         await database.SaveChangesAsync(cancellationToken);
+        logger.LogInformation("Database changes saved successfully for {UserId}", userId);
 
-        return Ok(await BuildPlayerResponseAsync(user, cancellationToken));
+        logger.LogInformation("Building player response for {UserId}", userId);
+        var response = await BuildPlayerResponseAsync(user, cancellationToken);
+        logger.LogInformation("Player response built successfully for {UserId}", userId);
+        
+        return Ok(response);
     }
 
     private async Task<PlayerResponse> BuildPlayerResponseAsync(ApplicationUser user, CancellationToken cancellationToken)

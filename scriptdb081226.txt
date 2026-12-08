@@ -1,0 +1,1496 @@
+
+-- Drop table
+
+-- DROP TABLE public."Achievements";
+
+CREATE TABLE public."Achievements" (
+	"PK" uuid NOT NULL DEFAULT gen_random_uuid(),
+	"Code" varchar(40) NOT NULL DEFAULT 'ACH0001'::character varying,
+	"CreatedDate" timestamptz NOT NULL DEFAULT CURRENT_TIMESTAMP,
+	"CreatedBy" uuid NULL,
+	"UpdatedDate" timestamptz NOT NULL DEFAULT CURRENT_TIMESTAMP,
+	"UpdatedBy" uuid NULL,
+	"Status" varchar(24) NOT NULL DEFAULT 'ACTIVE'::character varying,
+	"AchievementKey" varchar(64) NOT NULL,
+	"Title" varchar(160) NOT NULL,
+	"Description" varchar(256) NULL,
+	"TargetValue" int4 NOT NULL DEFAULT 100,
+	"RewardCoins" int4 NOT NULL DEFAULT 500,
+	"RewardDiamonds" int4 NOT NULL DEFAULT 10,
+	"ImageUrl" text NULL,
+	CONSTRAINT "CK_Achievements_Status" CHECK ((("Status")::text = ANY ((ARRAY['ACTIVE'::character varying, 'INACTIVE'::character varying])::text[]))),
+	CONSTRAINT "IX_Achievements_AchievementKey" UNIQUE ("AchievementKey"),
+	CONSTRAINT "PK_Achievements" PRIMARY KEY ("PK")
+);
+CREATE INDEX "IX_Achievements_ImageUrl" ON public."Achievements" USING btree ("ImageUrl") WHERE ("ImageUrl" IS NOT NULL);
+
+-- Drop table
+
+-- DROP TABLE public."CustomerTables";
+
+CREATE TABLE public."CustomerTables" (
+	"PK" uuid NOT NULL DEFAULT gen_random_uuid(),
+	"Code" varchar(40) NOT NULL,
+	"CreatedDate" timestamptz NOT NULL DEFAULT CURRENT_TIMESTAMP,
+	"CreatedBy" uuid NULL,
+	"UpdatedDate" timestamptz NOT NULL DEFAULT CURRENT_TIMESTAMP,
+	"UpdatedBy" uuid NULL,
+	"Status" varchar(24) NOT NULL DEFAULT 'ACTIVE'::character varying,
+	"TableNumber" int4 NOT NULL,
+	"Capacity" int4 NOT NULL DEFAULT 4,
+	"InitialStatus" varchar(24) NOT NULL DEFAULT 'EMPTY'::character varying,
+	"AssignedCustomerType" varchar(32) NULL,
+	"AssignedCustomerId" int4 NULL,
+	"PositionX" int4 NOT NULL DEFAULT 0,
+	"PositionY" int4 NOT NULL DEFAULT 0,
+	"Zone" varchar(32) NULL,
+	"IsActive" bool NOT NULL DEFAULT true,
+	"Notes" varchar(500) NULL,
+	CONSTRAINT "CK_CustomerTables_AssignedCustomerType" CHECK ((("AssignedCustomerType" IS NULL) OR (("AssignedCustomerType")::text = ANY ((ARRAY['REGULAR'::character varying, 'VIP'::character varying, 'PAOTUNG'::character varying, 'TESSAKIT'::character varying])::text[])))),
+	CONSTRAINT "CK_CustomerTables_InitialStatus" CHECK ((("InitialStatus")::text = ANY ((ARRAY['EMPTY'::character varying, 'OCCUPIED'::character varying, 'RESERVED'::character varying, 'DIRTY'::character varying])::text[]))),
+	CONSTRAINT "CK_CustomerTables_Status" CHECK ((("Status")::text = ANY ((ARRAY['ACTIVE'::character varying, 'INACTIVE'::character varying])::text[]))),
+	CONSTRAINT "CK_CustomerTables_Zone" CHECK ((("Zone" IS NULL) OR (("Zone")::text = ANY ((ARRAY['INDOOR'::character varying, 'OUTDOOR'::character varying, 'VIP'::character varying, 'DEFAULT'::character varying])::text[])))),
+	CONSTRAINT "PK_CustomerTables" PRIMARY KEY ("PK")
+);
+CREATE INDEX "IX_CustomerTables_AssignedCustomerType" ON public."CustomerTables" USING btree ("AssignedCustomerType");
+CREATE INDEX "IX_CustomerTables_Status_IsActive" ON public."CustomerTables" USING btree ("Status", "IsActive");
+CREATE UNIQUE INDEX "IX_CustomerTables_TableNumber" ON public."CustomerTables" USING btree ("TableNumber");
+CREATE INDEX "IX_CustomerTables_Zone" ON public."CustomerTables" USING btree ("Zone");
+
+-- Drop table
+
+-- DROP TABLE public."GameConfigs";
+
+CREATE TABLE public."GameConfigs" (
+	"PK" uuid NOT NULL DEFAULT gen_random_uuid(),
+	"Version" varchar(50) NOT NULL DEFAULT '1.0.0'::character varying,
+	"MaxEnergy" int4 NOT NULL DEFAULT 100,
+	"EnergyRegenSeconds" int4 NOT NULL DEFAULT 300,
+	"DailyRewardEnabled" bool NOT NULL DEFAULT true,
+	"MaintenanceMode" bool NOT NULL DEFAULT false,
+	"SupportedPlatforms" text[] NULL DEFAULT ARRAY['web'::text, 'ios'::text, 'android'::text],
+	"CreatedDate" timestamptz NOT NULL DEFAULT CURRENT_TIMESTAMP,
+	"CreatedBy" uuid NULL,
+	"UpdatedDate" timestamptz NOT NULL DEFAULT CURRENT_TIMESTAMP,
+	"UpdatedBy" uuid NULL,
+	"Customers" text[] NULL DEFAULT ARRAY[]::text[],
+	"RunSeconds" int4 NULL DEFAULT 180,
+	"MaxPerIngredient" int4 NULL DEFAULT 10,
+	"MaxWarnings" int4 NULL DEFAULT 3,
+	"PaotungScansRequired" int4 NULL DEFAULT 3,
+	"TessakitFine" int4 NULL DEFAULT 50,
+	"PaotungChance" int4 NULL DEFAULT 20,
+	"PaotungBonus" int4 NULL DEFAULT 100,
+	"PaotungFailChance" int4 NULL DEFAULT 10,
+	"TessakitChancePerSec" int4 NULL DEFAULT 5,
+	"TessakitWarningSec" int4 NULL DEFAULT 10,
+	"TableCount" int4 NULL DEFAULT 4,
+	"DeliveryOrders" int4 NULL DEFAULT 2,
+	"MaxPowerCards" int4 NULL DEFAULT 2,
+	"DiceWinCoins" int4 NULL DEFAULT 25,
+	"DiceLossCoins" int4 NULL DEFAULT '-10'::integer,
+	"DiceWinPowerCard" bool NULL DEFAULT true,
+	"SpeedCardDurationSec" int4 NULL DEFAULT 12,
+	"SpeedCardBonusCoins" int4 NULL DEFAULT 10,
+	"DeliveryTipCoins" int4 NULL DEFAULT 15,
+	"FleeImmunitySec" int4 NULL DEFAULT 6,
+	"QueueCapacity" int4 NULL DEFAULT 5,
+	"UrgentThreshold" int4 NULL DEFAULT 4,
+	"WarningTimeSec" int4 NULL DEFAULT 10,
+	"UrgentSlotBase" int4 NULL DEFAULT 1,
+	"UrgentSlotIntervalSec" int4 NULL DEFAULT 10,
+	"TablesJson" text NULL DEFAULT '[]'::text,
+	"DiceRoundsJson" text NULL DEFAULT '[]'::text,
+	"PoundSecondsBase" int4 NULL DEFAULT 10,
+	"PoundSecondsPerLevel" int4 NULL DEFAULT '-1'::integer,
+	"PoundSpeedCardReduction" int4 NULL DEFAULT 2,
+	"PoundMortarReduction" int4 NULL DEFAULT 1,
+	CONSTRAINT "PK_GameConfigs" PRIMARY KEY ("PK")
+);
+
+-- Drop table
+
+-- DROP TABLE public."GameConstants";
+
+CREATE TABLE public."GameConstants" (
+	"PK" uuid NOT NULL DEFAULT gen_random_uuid(),
+	"Code" varchar(40) NOT NULL,
+	"CreatedDate" timestamptz NOT NULL DEFAULT CURRENT_TIMESTAMP,
+	"CreatedBy" uuid NULL,
+	"UpdatedDate" timestamptz NOT NULL DEFAULT CURRENT_TIMESTAMP,
+	"UpdatedBy" uuid NULL,
+	"Status" varchar(24) NOT NULL DEFAULT 'ACTIVE'::character varying,
+	"ConstantKey" varchar(64) NOT NULL,
+	"Category" varchar(32) NOT NULL,
+	"DisplayName" varchar(160) NOT NULL,
+	"Description" varchar(500) NULL,
+	"ValueJson" text NOT NULL DEFAULT '{}'::text,
+	"SortOrder" int4 NOT NULL DEFAULT 0,
+	"IsActive" bool NOT NULL DEFAULT true,
+	CONSTRAINT "CK_GameConstants_Category" CHECK ((("Category")::text = ANY ((ARRAY['DICE'::character varying, 'SPEED_CARD'::character varying, 'DELIVERY_TIP'::character varying, 'IMMUNITY'::character varying, 'OTHER'::character varying])::text[]))),
+	CONSTRAINT "CK_GameConstants_Status" CHECK ((("Status")::text = ANY ((ARRAY['ACTIVE'::character varying, 'INACTIVE'::character varying])::text[]))),
+	CONSTRAINT "PK_GameConstants" PRIMARY KEY ("PK")
+);
+CREATE INDEX "IX_GameConstants_Category" ON public."GameConstants" USING btree ("Category");
+CREATE UNIQUE INDEX "IX_GameConstants_ConstantKey" ON public."GameConstants" USING btree ("ConstantKey");
+CREATE INDEX "IX_GameConstants_Status_IsActive" ON public."GameConstants" USING btree ("Status", "IsActive");
+
+-- Drop table
+
+-- DROP TABLE public."GameEvents";
+
+CREATE TABLE public."GameEvents" (
+	"PK" uuid NOT NULL DEFAULT gen_random_uuid(),
+	"Code" varchar(40) NOT NULL DEFAULT 'EVT0001'::character varying,
+	"CreatedDate" timestamptz NOT NULL DEFAULT CURRENT_TIMESTAMP,
+	"CreatedBy" uuid NULL,
+	"UpdatedDate" timestamptz NOT NULL DEFAULT CURRENT_TIMESTAMP,
+	"UpdatedBy" uuid NULL,
+	"Status" varchar(24) NOT NULL DEFAULT 'ACTIVE'::character varying,
+	"EventKey" varchar(64) NOT NULL,
+	"Title" varchar(160) NOT NULL,
+	"Description" varchar(512) NULL,
+	"StartsAtUtc" timestamptz NOT NULL,
+	"EndsAtUtc" timestamptz NOT NULL,
+	"RewardConfig" jsonb NOT NULL DEFAULT '{}'::jsonb,
+	"ImageUrl" text NULL,
+	CONSTRAINT "CK_GameEvents_Status" CHECK ((("Status")::text = ANY ((ARRAY['ACTIVE'::character varying, 'DRAFT'::character varying, 'RETIRED'::character varying])::text[]))),
+	CONSTRAINT "IX_GameEvents_EventKey" UNIQUE ("EventKey"),
+	CONSTRAINT "PK_GameEvents" PRIMARY KEY ("PK")
+);
+CREATE INDEX "IX_GameEvents_ImageUrl" ON public."GameEvents" USING btree ("ImageUrl") WHERE ("ImageUrl" IS NOT NULL);
+
+-- Drop table
+
+-- DROP TABLE public."ShopUpgrades";
+
+CREATE TABLE public."ShopUpgrades" (
+	"PK" uuid NOT NULL DEFAULT gen_random_uuid(),
+	"Code" varchar(50) NOT NULL,
+	"Name" varchar(100) NOT NULL,
+	"Description" text NULL,
+	"Cost" int4 NOT NULL DEFAULT 100,
+	"MaxLevel" int4 NOT NULL DEFAULT 5,
+	"CreatedDate" timestamptz NOT NULL DEFAULT CURRENT_TIMESTAMP,
+	"CreatedBy" uuid NULL,
+	"UpdatedDate" timestamptz NOT NULL DEFAULT CURRENT_TIMESTAMP,
+	"UpdatedBy" uuid NULL,
+	CONSTRAINT "PK_ShopUpgrades" PRIMARY KEY ("PK")
+);
+CREATE UNIQUE INDEX "IX_ShopUpgrades_Code" ON public."ShopUpgrades" USING btree ("Code");
+
+-- Drop table
+
+-- DROP TABLE public."__EFMigrationsHistory";
+
+CREATE TABLE public."__EFMigrationsHistory" (
+	"MigrationId" varchar(150) NOT NULL,
+	"ProductVersion" varchar(32) NOT NULL,
+	CONSTRAINT "PK___EFMigrationsHistory" PRIMARY KEY ("MigrationId")
+);
+
+-- Drop table
+
+-- DROP TABLE public.usernotification;
+
+CREATE TABLE public.usernotification (
+	id varchar(64) NOT NULL,
+	userid varchar(64) NOT NULL,
+	title varchar(255) NOT NULL,
+	description text NOT NULL,
+	kind varchar(32) NOT NULL,
+	isread bool NOT NULL DEFAULT false,
+	createdat timestamptz NOT NULL DEFAULT CURRENT_TIMESTAMP,
+	CONSTRAINT usernotification_pkey PRIMARY KEY (id)
+);
+CREATE INDEX ix_usernotification_userid ON public.usernotification USING btree (userid);
+
+-- Drop table
+
+-- DROP TABLE public."Users";
+
+CREATE TABLE public."Users" (
+	"Id" uuid NOT NULL DEFAULT gen_random_uuid(),
+	"CreatedAtUtc" timestamptz NOT NULL DEFAULT CURRENT_TIMESTAMP,
+	"UserName" varchar(256) NULL,
+	"NormalizedUserName" varchar(256) NULL,
+	"Email" varchar(256) NULL,
+	"NormalizedEmail" varchar(256) NULL,
+	"EmailConfirmed" bool NOT NULL,
+	"PasswordHash" text NULL,
+	"SecurityStamp" text NULL,
+	"ConcurrencyStamp" text NULL,
+	"PhoneNumber" text NULL,
+	"PhoneNumberConfirmed" bool NOT NULL,
+	"TwoFactorEnabled" bool NOT NULL,
+	"LockoutEnd" timestamptz NULL,
+	"LockoutEnabled" bool NOT NULL,
+	"AccessFailedCount" int4 NOT NULL,
+	"IsSuspended" bool NOT NULL DEFAULT false,
+	"SuspendedDate" timestamptz NULL,
+	"SuspendedByPK" uuid NULL,
+	"SuspensionReason" text NULL,
+	"Code" varchar(40) NOT NULL,
+	"CreatedBy" uuid NULL,
+	"CreatedDate" timestamptz NOT NULL DEFAULT CURRENT_TIMESTAMP,
+	"Status" varchar(24) NOT NULL DEFAULT 'ACTIVE'::character varying,
+	"UpdatedBy" uuid NULL,
+	"UpdatedDate" timestamptz NOT NULL DEFAULT CURRENT_TIMESTAMP,
+	"DisplayName" varchar(100) NULL,
+	"Coins" int4 NOT NULL DEFAULT 100,
+	"Energy" int4 NOT NULL DEFAULT 10,
+	"BestScore" int4 NOT NULL DEFAULT 0,
+	"TotalServed" int4 NOT NULL DEFAULT 0,
+	"AvatarUrl" text NULL,
+	"RunsPlayed" int4 NULL DEFAULT 0,
+	"PinHash" varchar(256) NULL,
+	"IsMember" bool NOT NULL DEFAULT false,
+	"Diamonds" int4 NOT NULL DEFAULT 30,
+	CONSTRAINT "CK_Users_Status" CHECK ((("Status")::text = ANY (ARRAY[('ACTIVE'::character varying)::text, ('SUSPENDED'::character varying)::text, ('DISABLED'::character varying)::text, ('DELETED'::character varying)::text]))),
+	CONSTRAINT "PK_Users" PRIMARY KEY ("Id"),
+	CONSTRAINT "FK_Users_Users_CreatedBy" FOREIGN KEY ("CreatedBy") REFERENCES "Users"("Id") ON DELETE RESTRICT,
+	CONSTRAINT "FK_Users_Users_SuspendedByPK" FOREIGN KEY ("SuspendedByPK") REFERENCES "Users"("Id") ON DELETE RESTRICT,
+	CONSTRAINT "FK_Users_Users_UpdatedBy" FOREIGN KEY ("UpdatedBy") REFERENCES "Users"("Id") ON DELETE RESTRICT
+);
+CREATE INDEX "EmailIndex" ON public."Users" USING btree ("NormalizedEmail");
+CREATE INDEX "IX_Users_AvatarUrl" ON public."Users" USING btree ("AvatarUrl") WHERE ("AvatarUrl" IS NOT NULL);
+CREATE UNIQUE INDEX "IX_Users_Code" ON public."Users" USING btree ("Code");
+CREATE INDEX "IX_Users_CreatedBy" ON public."Users" USING btree ("CreatedBy");
+CREATE UNIQUE INDEX "IX_Users_Email" ON public."Users" USING btree ("Email") WHERE ("Email" IS NOT NULL);
+CREATE INDEX "IX_Users_SuspendedByPK" ON public."Users" USING btree ("SuspendedByPK");
+CREATE INDEX "IX_Users_UpdatedBy" ON public."Users" USING btree ("UpdatedBy");
+CREATE UNIQUE INDEX "UserNameIndex" ON public."Users" USING btree ("NormalizedUserName");
+
+-- Drop table
+
+-- DROP TABLE public."Wallets";
+
+CREATE TABLE public."Wallets" (
+	"PK" uuid NOT NULL DEFAULT gen_random_uuid(),
+	"Code" varchar(40) NOT NULL,
+	"CreatedDate" timestamptz NOT NULL DEFAULT CURRENT_TIMESTAMP,
+	"CreatedBy" uuid NULL,
+	"UpdatedDate" timestamptz NOT NULL DEFAULT CURRENT_TIMESTAMP,
+	"UpdatedBy" uuid NULL,
+	"Status" varchar(24) NOT NULL,
+	"UserPK" uuid NOT NULL,
+	"CurrencyCode" varchar(32) NOT NULL,
+	"Balance" numeric(20,4) NOT NULL,
+	CONSTRAINT "CK_Wallets_Status" CHECK ((("Status")::text = ANY (ARRAY[('ACTIVE'::character varying)::text, ('FROZEN'::character varying)::text, ('CLOSED'::character varying)::text]))),
+	CONSTRAINT "PK_Wallets" PRIMARY KEY ("PK"),
+	CONSTRAINT "FK_Wallets_Users_CreatedBy" FOREIGN KEY ("CreatedBy") REFERENCES "Users"("Id") ON DELETE RESTRICT,
+	CONSTRAINT "FK_Wallets_Users_UpdatedBy" FOREIGN KEY ("UpdatedBy") REFERENCES "Users"("Id") ON DELETE RESTRICT,
+	CONSTRAINT "FK_Wallets_Users_UserPK" FOREIGN KEY ("UserPK") REFERENCES "Users"("Id") ON DELETE RESTRICT
+);
+CREATE UNIQUE INDEX "IX_Wallets_Code" ON public."Wallets" USING btree ("Code");
+CREATE INDEX "IX_Wallets_CreatedBy" ON public."Wallets" USING btree ("CreatedBy");
+CREATE INDEX "IX_Wallets_UpdatedBy" ON public."Wallets" USING btree ("UpdatedBy");
+CREATE UNIQUE INDEX "IX_Wallets_UserPK_CurrencyCode" ON public."Wallets" USING btree ("UserPK", "CurrencyCode");
+
+-- Drop table
+
+-- DROP TABLE public."AspNetRoles";
+
+CREATE TABLE public."AspNetRoles" (
+	"Id" uuid NOT NULL DEFAULT gen_random_uuid(),
+	"Name" varchar(256) NULL,
+	"NormalizedName" varchar(256) NULL,
+	"ConcurrencyStamp" text NULL,
+	"Code" varchar(40) NOT NULL,
+	"CreatedBy" uuid NULL,
+	"CreatedDate" timestamptz NOT NULL DEFAULT CURRENT_TIMESTAMP,
+	"Description" varchar(256) NULL,
+	"Status" varchar(24) NOT NULL DEFAULT 'ACTIVE'::character varying,
+	"UpdatedBy" uuid NULL,
+	"UpdatedDate" timestamptz NOT NULL DEFAULT CURRENT_TIMESTAMP,
+	CONSTRAINT "CK_AspNetRoles_Status" CHECK ((("Status")::text = ANY (ARRAY[('ACTIVE'::character varying)::text, ('INACTIVE'::character varying)::text]))),
+	CONSTRAINT "PK_AspNetRoles" PRIMARY KEY ("Id"),
+	CONSTRAINT "FK_AspNetRoles_Users_CreatedBy" FOREIGN KEY ("CreatedBy") REFERENCES "Users"("Id") ON DELETE RESTRICT,
+	CONSTRAINT "FK_AspNetRoles_Users_UpdatedBy" FOREIGN KEY ("UpdatedBy") REFERENCES "Users"("Id") ON DELETE RESTRICT
+);
+CREATE UNIQUE INDEX "IX_AspNetRoles_Code" ON public."AspNetRoles" USING btree ("Code");
+CREATE INDEX "IX_AspNetRoles_CreatedBy" ON public."AspNetRoles" USING btree ("CreatedBy");
+CREATE INDEX "IX_AspNetRoles_UpdatedBy" ON public."AspNetRoles" USING btree ("UpdatedBy");
+CREATE UNIQUE INDEX "RoleNameIndex" ON public."AspNetRoles" USING btree ("NormalizedName");
+
+-- Drop table
+
+-- DROP TABLE public."AspNetUserClaims";
+
+CREATE TABLE public."AspNetUserClaims" (
+	"Id" int4 NOT NULL GENERATED BY DEFAULT AS IDENTITY,
+	"UserId" uuid NOT NULL,
+	"ClaimType" text NULL,
+	"ClaimValue" text NULL,
+	CONSTRAINT "PK_AspNetUserClaims" PRIMARY KEY ("Id"),
+	CONSTRAINT "FK_AspNetUserClaims_Users_UserId" FOREIGN KEY ("UserId") REFERENCES "Users"("Id") ON DELETE CASCADE
+);
+CREATE INDEX "IX_AspNetUserClaims_UserId" ON public."AspNetUserClaims" USING btree ("UserId");
+
+-- Drop table
+
+-- DROP TABLE public."AspNetUserLogins";
+
+CREATE TABLE public."AspNetUserLogins" (
+	"LoginProvider" text NOT NULL,
+	"ProviderKey" text NOT NULL,
+	"ProviderDisplayName" text NULL,
+	"UserId" uuid NOT NULL,
+	CONSTRAINT "PK_AspNetUserLogins" PRIMARY KEY ("LoginProvider", "ProviderKey"),
+	CONSTRAINT "FK_AspNetUserLogins_Users_UserId" FOREIGN KEY ("UserId") REFERENCES "Users"("Id") ON DELETE CASCADE
+);
+CREATE INDEX "IX_AspNetUserLogins_UserId" ON public."AspNetUserLogins" USING btree ("UserId");
+
+-- Drop table
+
+-- DROP TABLE public."AspNetUserRoles";
+
+CREATE TABLE public."AspNetUserRoles" (
+	"UserPK" uuid NOT NULL,
+	"RolePK" uuid NOT NULL,
+	"PK" uuid NOT NULL DEFAULT gen_random_uuid(),
+	"Code" varchar(40) NOT NULL,
+	"CreatedBy" uuid NULL,
+	"CreatedDate" timestamptz NOT NULL DEFAULT CURRENT_TIMESTAMP,
+	"Status" varchar(24) NOT NULL DEFAULT 'ACTIVE'::character varying,
+	"UpdatedBy" uuid NULL,
+	"UpdatedDate" timestamptz NOT NULL DEFAULT CURRENT_TIMESTAMP,
+	CONSTRAINT "AK_AspNetUserRoles_PK" UNIQUE ("PK"),
+	CONSTRAINT "CK_AspNetUserRoles_Status" CHECK ((("Status")::text = ANY (ARRAY[('ACTIVE'::character varying)::text, ('REVOKED'::character varying)::text]))),
+	CONSTRAINT "PK_AspNetUserRoles" PRIMARY KEY ("UserPK", "RolePK"),
+	CONSTRAINT "FK_AspNetUserRoles_AspNetRoles_RolePK" FOREIGN KEY ("RolePK") REFERENCES "AspNetRoles"("Id") ON DELETE CASCADE,
+	CONSTRAINT "FK_AspNetUserRoles_Users_CreatedBy" FOREIGN KEY ("CreatedBy") REFERENCES "Users"("Id") ON DELETE RESTRICT,
+	CONSTRAINT "FK_AspNetUserRoles_Users_UpdatedBy" FOREIGN KEY ("UpdatedBy") REFERENCES "Users"("Id") ON DELETE RESTRICT,
+	CONSTRAINT "FK_AspNetUserRoles_Users_UserPK" FOREIGN KEY ("UserPK") REFERENCES "Users"("Id") ON DELETE CASCADE
+);
+CREATE UNIQUE INDEX "IX_AspNetUserRoles_Code" ON public."AspNetUserRoles" USING btree ("Code");
+CREATE INDEX "IX_AspNetUserRoles_CreatedBy" ON public."AspNetUserRoles" USING btree ("CreatedBy");
+CREATE INDEX "IX_AspNetUserRoles_RolePK" ON public."AspNetUserRoles" USING btree ("RolePK");
+CREATE INDEX "IX_AspNetUserRoles_UpdatedBy" ON public."AspNetUserRoles" USING btree ("UpdatedBy");
+
+-- Drop table
+
+-- DROP TABLE public."AspNetUserTokens";
+
+CREATE TABLE public."AspNetUserTokens" (
+	"UserId" uuid NOT NULL,
+	"LoginProvider" text NOT NULL,
+	"Name" text NOT NULL,
+	"Value" text NULL,
+	CONSTRAINT "PK_AspNetUserTokens" PRIMARY KEY ("UserId", "LoginProvider", "Name"),
+	CONSTRAINT "FK_AspNetUserTokens_Users_UserId" FOREIGN KEY ("UserId") REFERENCES "Users"("Id") ON DELETE CASCADE
+);
+
+-- Drop table
+
+-- DROP TABLE public."AuditLogEntries";
+
+CREATE TABLE public."AuditLogEntries" (
+	"Id" uuid NOT NULL DEFAULT gen_random_uuid(),
+	"OccurredAtUtc" timestamptz NOT NULL,
+	"EventType" varchar(64) NOT NULL,
+	"Severity" varchar(16) NOT NULL,
+	"Outcome" varchar(64) NOT NULL,
+	"ActorUserId" uuid NULL,
+	"ActorUsername" varchar(256) NULL,
+	"TargetType" varchar(64) NULL,
+	"TargetId" varchar(128) NULL,
+	"IpAddress" varchar(45) NULL,
+	"RequestId" varchar(128) NOT NULL,
+	"DetailsJson" jsonb NOT NULL,
+	"Code" varchar(40) NOT NULL,
+	"CreatedBy" uuid NULL,
+	"CreatedDate" timestamptz NOT NULL DEFAULT CURRENT_TIMESTAMP,
+	"Status" varchar(24) NOT NULL DEFAULT 'RECORDED'::character varying,
+	"UpdatedBy" uuid NULL,
+	"UpdatedDate" timestamptz NOT NULL DEFAULT CURRENT_TIMESTAMP,
+	CONSTRAINT "CK_AuditLogEntries_Status" CHECK ((("Status")::text = 'RECORDED'::text)),
+	CONSTRAINT "PK_AuditLogEntries" PRIMARY KEY ("Id"),
+	CONSTRAINT "FK_AuditLogEntries_Users_ActorUserId" FOREIGN KEY ("ActorUserId") REFERENCES "Users"("Id") ON DELETE RESTRICT,
+	CONSTRAINT "FK_AuditLogEntries_Users_CreatedBy" FOREIGN KEY ("CreatedBy") REFERENCES "Users"("Id") ON DELETE RESTRICT,
+	CONSTRAINT "FK_AuditLogEntries_Users_UpdatedBy" FOREIGN KEY ("UpdatedBy") REFERENCES "Users"("Id") ON DELETE RESTRICT
+);
+CREATE INDEX "IX_AuditLogEntries_ActorUserId" ON public."AuditLogEntries" USING btree ("ActorUserId");
+CREATE INDEX "IX_AuditLogEntries_ActorUsername_OccurredAtUtc" ON public."AuditLogEntries" USING btree ("ActorUsername", "OccurredAtUtc");
+CREATE UNIQUE INDEX "IX_AuditLogEntries_Code" ON public."AuditLogEntries" USING btree ("Code");
+CREATE INDEX "IX_AuditLogEntries_CreatedBy" ON public."AuditLogEntries" USING btree ("CreatedBy");
+CREATE INDEX "IX_AuditLogEntries_EventType_OccurredAtUtc" ON public."AuditLogEntries" USING btree ("EventType", "OccurredAtUtc");
+CREATE INDEX "IX_AuditLogEntries_IpAddress_OccurredAtUtc" ON public."AuditLogEntries" USING btree ("IpAddress", "OccurredAtUtc");
+CREATE INDEX "IX_AuditLogEntries_OccurredAtUtc" ON public."AuditLogEntries" USING btree ("OccurredAtUtc");
+CREATE INDEX "IX_AuditLogEntries_Severity_OccurredAtUtc" ON public."AuditLogEntries" USING btree ("Severity", "OccurredAtUtc");
+CREATE INDEX "IX_AuditLogEntries_UpdatedBy" ON public."AuditLogEntries" USING btree ("UpdatedBy");
+
+-- Drop table
+
+-- DROP TABLE public."ChaosEventDefinitions";
+
+CREATE TABLE public."ChaosEventDefinitions" (
+	"PK" uuid NOT NULL DEFAULT gen_random_uuid(),
+	"Code" varchar(40) NOT NULL,
+	"CreatedDate" timestamptz NOT NULL DEFAULT CURRENT_TIMESTAMP,
+	"CreatedBy" uuid NULL,
+	"UpdatedDate" timestamptz NOT NULL DEFAULT CURRENT_TIMESTAMP,
+	"UpdatedBy" uuid NULL,
+	"Status" varchar(24) NOT NULL,
+	"EventKey" varchar(64) NOT NULL,
+	"DisplayName" varchar(160) NOT NULL,
+	"TriggerConfig" jsonb NOT NULL,
+	"ResponseWindowSeconds" numeric(7,3) NULL,
+	"AllowedActions" jsonb NOT NULL,
+	"FailureEffects" jsonb NOT NULL,
+	"ActiveEffects" jsonb NOT NULL,
+	"RulesetKey" varchar(64) NOT NULL,
+	CONSTRAINT "CK_ChaosEventDefinitions_Status" CHECK ((("Status")::text = ANY ((ARRAY['ACTIVE'::character varying, 'DRAFT'::character varying, 'PUBLISHED'::character varying, 'RETIRED'::character varying])::text[]))),
+	CONSTRAINT "PK_ChaosEventDefinitions" PRIMARY KEY ("PK"),
+	CONSTRAINT "FK_ChaosEventDefinitions_Users_CreatedBy" FOREIGN KEY ("CreatedBy") REFERENCES "Users"("Id") ON DELETE RESTRICT,
+	CONSTRAINT "FK_ChaosEventDefinitions_Users_UpdatedBy" FOREIGN KEY ("UpdatedBy") REFERENCES "Users"("Id") ON DELETE RESTRICT
+);
+CREATE UNIQUE INDEX "IX_ChaosEventDefinitions_Code" ON public."ChaosEventDefinitions" USING btree ("Code");
+CREATE INDEX "IX_ChaosEventDefinitions_CreatedBy" ON public."ChaosEventDefinitions" USING btree ("CreatedBy");
+CREATE UNIQUE INDEX "IX_ChaosEventDefinitions_RulesetKey_EventKey" ON public."ChaosEventDefinitions" USING btree ("RulesetKey", "EventKey");
+CREATE INDEX "IX_ChaosEventDefinitions_UpdatedBy" ON public."ChaosEventDefinitions" USING btree ("UpdatedBy");
+
+-- Drop table
+
+-- DROP TABLE public."CodeCounters";
+
+CREATE TABLE public."CodeCounters" (
+	"PK" uuid NOT NULL DEFAULT gen_random_uuid(),
+	"Code" varchar(40) NOT NULL,
+	"CreatedDate" timestamptz NOT NULL DEFAULT CURRENT_TIMESTAMP,
+	"CreatedBy" uuid NULL,
+	"UpdatedDate" timestamptz NOT NULL DEFAULT CURRENT_TIMESTAMP,
+	"UpdatedBy" uuid NULL,
+	"Status" varchar(24) NOT NULL,
+	"PeriodYYMM" bpchar(4) NOT NULL,
+	"TableCode" bpchar(1) NOT NULL,
+	"NextNumber" int8 NOT NULL,
+	CONSTRAINT "CK_CodeCounters_Status" CHECK ((("Status")::text = 'ACTIVE'::text)),
+	CONSTRAINT "PK_CodeCounters" PRIMARY KEY ("PK"),
+	CONSTRAINT "FK_CodeCounters_Users_CreatedBy" FOREIGN KEY ("CreatedBy") REFERENCES "Users"("Id") ON DELETE RESTRICT,
+	CONSTRAINT "FK_CodeCounters_Users_UpdatedBy" FOREIGN KEY ("UpdatedBy") REFERENCES "Users"("Id") ON DELETE RESTRICT
+);
+CREATE UNIQUE INDEX "IX_CodeCounters_Code" ON public."CodeCounters" USING btree ("Code");
+CREATE INDEX "IX_CodeCounters_CreatedBy" ON public."CodeCounters" USING btree ("CreatedBy");
+CREATE UNIQUE INDEX "IX_CodeCounters_PeriodYYMM_TableCode" ON public."CodeCounters" USING btree ("PeriodYYMM", "TableCode");
+CREATE INDEX "IX_CodeCounters_UpdatedBy" ON public."CodeCounters" USING btree ("UpdatedBy");
+
+-- Drop table
+
+-- DROP TABLE public."DailyRewardClaims";
+
+CREATE TABLE public."DailyRewardClaims" (
+	"PK" uuid NOT NULL DEFAULT gen_random_uuid(),
+	"Code" varchar(40) NOT NULL,
+	"CreatedDate" timestamptz NOT NULL DEFAULT CURRENT_TIMESTAMP,
+	"CreatedBy" uuid NULL,
+	"UpdatedDate" timestamptz NOT NULL DEFAULT CURRENT_TIMESTAMP,
+	"UpdatedBy" uuid NULL,
+	"Status" varchar(24) NOT NULL DEFAULT 'ACTIVE'::character varying,
+	"PlayerPK" uuid NOT NULL,
+	"Day" int4 NOT NULL,
+	"Coins" int4 NOT NULL,
+	"Streak" int4 NOT NULL,
+	CONSTRAINT "CK_DailyRewardClaims_Status" CHECK ((("Status")::text = 'ACTIVE'::text)),
+	CONSTRAINT "PK_DailyRewardClaims" PRIMARY KEY ("PK"),
+	CONSTRAINT "FK_DailyRewardClaims_Users_CreatedBy" FOREIGN KEY ("CreatedBy") REFERENCES "Users"("Id") ON DELETE RESTRICT,
+	CONSTRAINT "FK_DailyRewardClaims_Users_PlayerPK" FOREIGN KEY ("PlayerPK") REFERENCES "Users"("Id") ON DELETE RESTRICT,
+	CONSTRAINT "FK_DailyRewardClaims_Users_UpdatedBy" FOREIGN KEY ("UpdatedBy") REFERENCES "Users"("Id") ON DELETE RESTRICT
+);
+CREATE UNIQUE INDEX "IX_DailyRewardClaims_Code" ON public."DailyRewardClaims" USING btree ("Code");
+CREATE INDEX "IX_DailyRewardClaims_CreatedBy" ON public."DailyRewardClaims" USING btree ("CreatedBy");
+CREATE UNIQUE INDEX "IX_DailyRewardClaims_PlayerPK_Day" ON public."DailyRewardClaims" USING btree ("PlayerPK", "Day");
+CREATE INDEX "IX_DailyRewardClaims_UpdatedBy" ON public."DailyRewardClaims" USING btree ("UpdatedBy");
+
+-- Drop table
+
+-- DROP TABLE public."EventLeaderboards";
+
+CREATE TABLE public."EventLeaderboards" (
+	"PK" uuid NOT NULL DEFAULT gen_random_uuid(),
+	"Code" varchar(40) NOT NULL DEFAULT 'ELB0001'::character varying,
+	"CreatedDate" timestamptz NOT NULL DEFAULT CURRENT_TIMESTAMP,
+	"CreatedBy" uuid NULL,
+	"UpdatedDate" timestamptz NOT NULL DEFAULT CURRENT_TIMESTAMP,
+	"UpdatedBy" uuid NULL,
+	"Status" varchar(24) NOT NULL DEFAULT 'ACTIVE'::character varying,
+	"EventKey" varchar(64) NOT NULL,
+	"PlayerPK" uuid NOT NULL,
+	"DisplayName" varchar(160) NOT NULL,
+	"Score" int4 NOT NULL DEFAULT 0,
+	CONSTRAINT "CK_EventLeaderboards_Status" CHECK ((("Status")::text = ANY ((ARRAY['ACTIVE'::character varying, 'INACTIVE'::character varying])::text[]))),
+	CONSTRAINT "IX_EventLeaderboards_EventKey_PlayerPK" UNIQUE ("EventKey", "PlayerPK"),
+	CONSTRAINT "PK_EventLeaderboards" PRIMARY KEY ("PK"),
+	CONSTRAINT "FK_EventLeaderboards_Users_PlayerPK" FOREIGN KEY ("PlayerPK") REFERENCES "Users"("Id") ON DELETE RESTRICT
+);
+CREATE INDEX "IX_EventLeaderboards_EventKey_Score" ON public."EventLeaderboards" USING btree ("EventKey", "Score" DESC);
+
+-- Drop table
+
+-- DROP TABLE public."IdempotencyRecords";
+
+CREATE TABLE public."IdempotencyRecords" (
+	"PK" uuid NOT NULL DEFAULT gen_random_uuid(),
+	"Code" varchar(40) NOT NULL,
+	"CreatedDate" timestamptz NOT NULL DEFAULT CURRENT_TIMESTAMP,
+	"CreatedBy" uuid NULL,
+	"UpdatedDate" timestamptz NOT NULL DEFAULT CURRENT_TIMESTAMP,
+	"UpdatedBy" uuid NULL,
+	"Status" varchar(24) NOT NULL,
+	"ActorUserPK" uuid NULL,
+	"Scope" varchar(100) NOT NULL,
+	"IdempotencyKey" uuid NOT NULL,
+	"RequestHash" bpchar(64) NOT NULL,
+	"ResourceType" varchar(64) NULL,
+	"ResourcePK" uuid NULL,
+	"ResponseStatus" int2 NULL,
+	"ResponseBody" jsonb NULL,
+	"ExpiresDate" timestamptz NOT NULL,
+	CONSTRAINT "CK_IdempotencyRecords_Status" CHECK ((("Status")::text = ANY (ARRAY[('IN_PROGRESS'::character varying)::text, ('COMPLETED'::character varying)::text, ('FAILED'::character varying)::text]))),
+	CONSTRAINT "PK_IdempotencyRecords" PRIMARY KEY ("PK"),
+	CONSTRAINT "FK_IdempotencyRecords_Users_ActorUserPK" FOREIGN KEY ("ActorUserPK") REFERENCES "Users"("Id") ON DELETE RESTRICT,
+	CONSTRAINT "FK_IdempotencyRecords_Users_CreatedBy" FOREIGN KEY ("CreatedBy") REFERENCES "Users"("Id") ON DELETE RESTRICT,
+	CONSTRAINT "FK_IdempotencyRecords_Users_UpdatedBy" FOREIGN KEY ("UpdatedBy") REFERENCES "Users"("Id") ON DELETE RESTRICT
+);
+CREATE UNIQUE INDEX "IX_IdempotencyRecords_ActorUserPK_Scope_IdempotencyKey" ON public."IdempotencyRecords" USING btree ("ActorUserPK", "Scope", "IdempotencyKey");
+CREATE UNIQUE INDEX "IX_IdempotencyRecords_Code" ON public."IdempotencyRecords" USING btree ("Code");
+CREATE INDEX "IX_IdempotencyRecords_CreatedBy" ON public."IdempotencyRecords" USING btree ("CreatedBy");
+CREATE INDEX "IX_IdempotencyRecords_UpdatedBy" ON public."IdempotencyRecords" USING btree ("UpdatedBy");
+
+-- Drop table
+
+-- DROP TABLE public."Matches";
+
+CREATE TABLE public."Matches" (
+	"PK" uuid NOT NULL DEFAULT gen_random_uuid(),
+	"Code" varchar(40) NOT NULL,
+	"CreatedDate" timestamptz NOT NULL DEFAULT CURRENT_TIMESTAMP,
+	"CreatedBy" uuid NULL,
+	"UpdatedDate" timestamptz NOT NULL DEFAULT CURRENT_TIMESTAMP,
+	"UpdatedBy" uuid NULL,
+	"Status" varchar(24) NOT NULL,
+	"Mode" varchar(24) NOT NULL,
+	"RulesetKey" varchar(64) NOT NULL,
+	"SeedHash" bpchar(64) NOT NULL,
+	"StartedDate" timestamptz NULL,
+	"ExpectedEndDate" timestamptz NULL,
+	"CompletedDate" timestamptz NULL,
+	"WinnerTeam" int2 NULL,
+	"ResultCode" varchar(24) NULL,
+	"Version" int8 NOT NULL,
+	CONSTRAINT "CK_Matches_Status" CHECK ((("Status")::text = ANY (ARRAY[('FORMING'::character varying)::text, ('READY'::character varying)::text, ('IN_PROGRESS'::character varying)::text, ('COMPLETED'::character varying)::text, ('FORFEIT'::character varying)::text, ('INVALID'::character varying)::text, ('CANCELLED'::character varying)::text]))),
+	CONSTRAINT "PK_Matches" PRIMARY KEY ("PK"),
+	CONSTRAINT "FK_Matches_Users_CreatedBy" FOREIGN KEY ("CreatedBy") REFERENCES "Users"("Id") ON DELETE RESTRICT,
+	CONSTRAINT "FK_Matches_Users_UpdatedBy" FOREIGN KEY ("UpdatedBy") REFERENCES "Users"("Id") ON DELETE RESTRICT
+);
+CREATE UNIQUE INDEX "IX_Matches_Code" ON public."Matches" USING btree ("Code");
+CREATE INDEX "IX_Matches_CreatedBy" ON public."Matches" USING btree ("CreatedBy");
+CREATE INDEX "IX_Matches_UpdatedBy" ON public."Matches" USING btree ("UpdatedBy");
+
+-- Drop table
+
+-- DROP TABLE public."Missions";
+
+CREATE TABLE public."Missions" (
+	"PK" uuid NOT NULL DEFAULT gen_random_uuid(),
+	"Code" varchar(40) NOT NULL,
+	"CreatedDate" timestamptz NOT NULL DEFAULT CURRENT_TIMESTAMP,
+	"CreatedBy" uuid NULL,
+	"UpdatedDate" timestamptz NOT NULL DEFAULT CURRENT_TIMESTAMP,
+	"UpdatedBy" uuid NULL,
+	"Status" varchar(24) NOT NULL DEFAULT 'ACTIVE'::character varying,
+	"MissionKey" varchar(64) NOT NULL,
+	"Title" varchar(160) NOT NULL,
+	"Description" varchar(256) NULL,
+	"RewardCoins" int4 NOT NULL DEFAULT 50,
+	"ImageUrl" text NULL,
+	CONSTRAINT "CK_Missions_Status" CHECK ((("Status")::text = ANY (ARRAY[('ACTIVE'::character varying)::text, ('INACTIVE'::character varying)::text]))),
+	CONSTRAINT "IX_Missions_MissionKey" UNIQUE ("MissionKey"),
+	CONSTRAINT "PK_Missions" PRIMARY KEY ("PK"),
+	CONSTRAINT "FK_Missions_Users_CreatedBy" FOREIGN KEY ("CreatedBy") REFERENCES "Users"("Id") ON DELETE RESTRICT,
+	CONSTRAINT "FK_Missions_Users_UpdatedBy" FOREIGN KEY ("UpdatedBy") REFERENCES "Users"("Id") ON DELETE RESTRICT
+);
+CREATE UNIQUE INDEX "IX_Missions_Code" ON public."Missions" USING btree ("Code");
+CREATE INDEX "IX_Missions_CreatedBy" ON public."Missions" USING btree ("CreatedBy");
+CREATE INDEX "IX_Missions_ImageUrl" ON public."Missions" USING btree ("ImageUrl") WHERE ("ImageUrl" IS NOT NULL);
+CREATE INDEX "IX_Missions_UpdatedBy" ON public."Missions" USING btree ("UpdatedBy");
+
+-- Drop table
+
+-- DROP TABLE public."Notifications";
+
+CREATE TABLE public."Notifications" (
+	"PK" uuid NOT NULL DEFAULT gen_random_uuid(),
+	"Code" varchar(40) NOT NULL,
+	"CreatedDate" timestamptz NOT NULL DEFAULT CURRENT_TIMESTAMP,
+	"CreatedBy" uuid NULL,
+	"UpdatedDate" timestamptz NOT NULL DEFAULT CURRENT_TIMESTAMP,
+	"UpdatedBy" uuid NULL,
+	"Status" varchar(24) NOT NULL DEFAULT 'ACTIVE'::character varying,
+	"PlayerPK" uuid NOT NULL,
+	"Title" varchar(256) NOT NULL,
+	"Description" varchar(1024) NOT NULL,
+	"Kind" varchar(32) NOT NULL,
+	"Read" bool NOT NULL DEFAULT false,
+	CONSTRAINT "CK_Notifications_Status" CHECK ((("Status")::text = 'ACTIVE'::text)),
+	CONSTRAINT "PK_Notifications" PRIMARY KEY ("PK"),
+	CONSTRAINT "FK_Notifications_Users_CreatedBy" FOREIGN KEY ("CreatedBy") REFERENCES "Users"("Id") ON DELETE RESTRICT,
+	CONSTRAINT "FK_Notifications_Users_PlayerPK" FOREIGN KEY ("PlayerPK") REFERENCES "Users"("Id") ON DELETE CASCADE,
+	CONSTRAINT "FK_Notifications_Users_UpdatedBy" FOREIGN KEY ("UpdatedBy") REFERENCES "Users"("Id") ON DELETE RESTRICT
+);
+CREATE UNIQUE INDEX "IX_Notifications_Code" ON public."Notifications" USING btree ("Code");
+CREATE INDEX "IX_Notifications_PlayerPK_Read" ON public."Notifications" USING btree ("PlayerPK", "Read");
+
+-- Drop table
+
+-- DROP TABLE public."PlayerAchievements";
+
+CREATE TABLE public."PlayerAchievements" (
+	"PK" uuid NOT NULL DEFAULT gen_random_uuid(),
+	"Code" varchar(40) NOT NULL DEFAULT 'PACH0001'::character varying,
+	"CreatedDate" timestamptz NOT NULL DEFAULT CURRENT_TIMESTAMP,
+	"CreatedBy" uuid NULL,
+	"UpdatedDate" timestamptz NOT NULL DEFAULT CURRENT_TIMESTAMP,
+	"UpdatedBy" uuid NULL,
+	"Status" varchar(24) NOT NULL DEFAULT 'ACTIVE'::character varying,
+	"PlayerPK" uuid NOT NULL,
+	"AchievementKey" varchar(64) NOT NULL,
+	"Progress" int4 NOT NULL DEFAULT 0,
+	"IsCompleted" bool NOT NULL DEFAULT false,
+	"IsClaimed" bool NOT NULL DEFAULT false,
+	CONSTRAINT "CK_PlayerAchievements_Status" CHECK ((("Status")::text = ANY ((ARRAY['ACTIVE'::character varying, 'INACTIVE'::character varying])::text[]))),
+	CONSTRAINT "IX_PlayerAchievements_PlayerPK_AchievementKey" UNIQUE ("PlayerPK", "AchievementKey"),
+	CONSTRAINT "PK_PlayerAchievements" PRIMARY KEY ("PK"),
+	CONSTRAINT "FK_PlayerAchievements_Users_PlayerPK" FOREIGN KEY ("PlayerPK") REFERENCES "Users"("Id") ON DELETE RESTRICT
+);
+
+-- Drop table
+
+-- DROP TABLE public."PlayerCosmetics";
+
+CREATE TABLE public."PlayerCosmetics" (
+	"PK" uuid NOT NULL DEFAULT gen_random_uuid(),
+	"PlayerPK" uuid NOT NULL,
+	"CosmeticKey" varchar(64) NOT NULL,
+	"DisplayName" varchar(160) NOT NULL,
+	"Unlocked" bool NOT NULL DEFAULT false,
+	"CreatedDate" timestamptz NOT NULL DEFAULT CURRENT_TIMESTAMP,
+	"UpdatedDate" timestamptz NOT NULL DEFAULT CURRENT_TIMESTAMP,
+	"Status" varchar(24) NOT NULL DEFAULT 'ACTIVE'::character varying,
+	"Code" varchar(40) NOT NULL DEFAULT 'PlayerCosmetic'::character varying,
+	"CreatedBy" uuid NULL,
+	"UpdatedBy" uuid NULL,
+	"IsEquipped" bool NOT NULL DEFAULT false,
+	"ImageUrl" text NULL,
+	CONSTRAINT "CK_PlayerCosmetics_Status" CHECK ((("Status")::text = ANY ((ARRAY['ACTIVE'::character varying, 'INACTIVE'::character varying])::text[]))),
+	CONSTRAINT "IX_PlayerCosmetics_PlayerPK_CosmeticKey" UNIQUE ("PlayerPK", "CosmeticKey"),
+	CONSTRAINT "PK_PlayerCosmetics" PRIMARY KEY ("PK"),
+	CONSTRAINT "FK_PlayerCosmetics_Users_PlayerPK" FOREIGN KEY ("PlayerPK") REFERENCES "Users"("Id") ON DELETE CASCADE
+);
+CREATE INDEX "IX_PlayerCosmetics_ImageUrl" ON public."PlayerCosmetics" USING btree ("ImageUrl") WHERE ("ImageUrl" IS NOT NULL);
+
+-- Drop table
+
+-- DROP TABLE public."PlayerDailyRewards";
+
+CREATE TABLE public."PlayerDailyRewards" (
+	"PK" uuid NOT NULL DEFAULT gen_random_uuid(),
+	"Code" varchar(40) NOT NULL DEFAULT 'DLY0001'::character varying,
+	"CreatedDate" timestamptz NOT NULL DEFAULT CURRENT_TIMESTAMP,
+	"CreatedBy" uuid NULL,
+	"UpdatedDate" timestamptz NOT NULL DEFAULT CURRENT_TIMESTAMP,
+	"UpdatedBy" uuid NULL,
+	"Status" varchar(24) NOT NULL DEFAULT 'ACTIVE'::character varying,
+	"PlayerPK" uuid NOT NULL,
+	"CurrentStreak" int4 NOT NULL DEFAULT 0,
+	"LastClaimedDate" timestamptz NULL,
+	"TodayClaimed" bool NOT NULL DEFAULT false,
+	"ClaimedDays" jsonb NULL DEFAULT '[]'::jsonb,
+	CONSTRAINT "CK_PlayerDailyRewards_Status" CHECK ((("Status")::text = ANY ((ARRAY['ACTIVE'::character varying, 'INACTIVE'::character varying])::text[]))),
+	CONSTRAINT "IX_PlayerDailyRewards_PlayerPK" UNIQUE ("PlayerPK"),
+	CONSTRAINT "PK_PlayerDailyRewards" PRIMARY KEY ("PK"),
+	CONSTRAINT "FK_PlayerDailyRewards_Users_CreatedBy" FOREIGN KEY ("CreatedBy") REFERENCES "Users"("Id") ON DELETE RESTRICT,
+	CONSTRAINT "FK_PlayerDailyRewards_Users_PlayerPK" FOREIGN KEY ("PlayerPK") REFERENCES "Users"("Id") ON DELETE RESTRICT,
+	CONSTRAINT "FK_PlayerDailyRewards_Users_UpdatedBy" FOREIGN KEY ("UpdatedBy") REFERENCES "Users"("Id") ON DELETE RESTRICT
+);
+CREATE INDEX "IX_PlayerDailyRewards_ClaimedDays" ON public."PlayerDailyRewards" USING gin ("ClaimedDays");
+CREATE UNIQUE INDEX "IX_PlayerDailyRewards_Code" ON public."PlayerDailyRewards" USING btree ("Code");
+CREATE INDEX "IX_PlayerDailyRewards_CreatedBy" ON public."PlayerDailyRewards" USING btree ("CreatedBy");
+CREATE INDEX "IX_PlayerDailyRewards_UpdatedBy" ON public."PlayerDailyRewards" USING btree ("UpdatedBy");
+
+-- Drop table
+
+-- DROP TABLE public."PlayerGameEvents";
+
+CREATE TABLE public."PlayerGameEvents" (
+	"PK" uuid NOT NULL DEFAULT gen_random_uuid(),
+	"Code" varchar(40) NOT NULL DEFAULT 'PEVT0001'::character varying,
+	"CreatedDate" timestamptz NOT NULL DEFAULT CURRENT_TIMESTAMP,
+	"CreatedBy" uuid NULL,
+	"UpdatedDate" timestamptz NOT NULL DEFAULT CURRENT_TIMESTAMP,
+	"UpdatedBy" uuid NULL,
+	"Status" varchar(24) NOT NULL DEFAULT 'ACTIVE'::character varying,
+	"PlayerPK" uuid NOT NULL,
+	"EventKey" varchar(64) NOT NULL,
+	"Progress" int4 NOT NULL DEFAULT 0,
+	"TargetValue" int4 NOT NULL DEFAULT 100,
+	"IsCompleted" bool NOT NULL DEFAULT false,
+	"IsClaimed" bool NOT NULL DEFAULT false,
+	CONSTRAINT "CK_PlayerGameEvents_Status" CHECK ((("Status")::text = ANY ((ARRAY['ACTIVE'::character varying, 'INACTIVE'::character varying])::text[]))),
+	CONSTRAINT "IX_PlayerGameEvents_PlayerPK_EventKey" UNIQUE ("PlayerPK", "EventKey"),
+	CONSTRAINT "PK_PlayerGameEvents" PRIMARY KEY ("PK"),
+	CONSTRAINT "FK_PlayerGameEvents_Users_PlayerPK" FOREIGN KEY ("PlayerPK") REFERENCES "Users"("Id") ON DELETE RESTRICT
+);
+
+-- Drop table
+
+-- DROP TABLE public."PlayerIngredients";
+
+CREATE TABLE public."PlayerIngredients" (
+	"PK" uuid NOT NULL DEFAULT gen_random_uuid(),
+	"PlayerPK" uuid NOT NULL,
+	"ItemKey" varchar(64) NOT NULL,
+	"Quantity" int4 NOT NULL DEFAULT 0,
+	"CreatedDate" timestamptz NOT NULL DEFAULT CURRENT_TIMESTAMP,
+	"UpdatedDate" timestamptz NOT NULL DEFAULT CURRENT_TIMESTAMP,
+	"Status" varchar(24) NOT NULL DEFAULT 'ACTIVE'::character varying,
+	"Code" varchar(40) NOT NULL DEFAULT 'PlayerIngredient'::character varying,
+	"CreatedBy" uuid NULL,
+	"UpdatedBy" uuid NULL,
+	"ImageUrl" text NULL,
+	CONSTRAINT "CK_PlayerIngredients_Status" CHECK ((("Status")::text = ANY ((ARRAY['ACTIVE'::character varying, 'INACTIVE'::character varying])::text[]))),
+	CONSTRAINT "IX_PlayerIngredients_PlayerPK_ItemKey" UNIQUE ("PlayerPK", "ItemKey"),
+	CONSTRAINT "PK_PlayerIngredients" PRIMARY KEY ("PK"),
+	CONSTRAINT "FK_PlayerIngredients_Users_PlayerPK" FOREIGN KEY ("PlayerPK") REFERENCES public."Users"("Id") ON DELETE CASCADE
+);
+
+-- Drop table
+
+-- DROP TABLE public."PlayerLoadouts";
+
+CREATE TABLE public."PlayerLoadouts" (
+	"PK" uuid NOT NULL DEFAULT gen_random_uuid(),
+	"Code" varchar(40) NOT NULL,
+	"CreatedDate" timestamptz NOT NULL DEFAULT CURRENT_TIMESTAMP,
+	"CreatedBy" uuid NULL,
+	"UpdatedDate" timestamptz NOT NULL DEFAULT CURRENT_TIMESTAMP,
+	"UpdatedBy" uuid NULL,
+	"Status" varchar(24) NOT NULL,
+	"UserPK" uuid NOT NULL,
+	"RulesetKey" varchar(64) NOT NULL,
+	"Name" varchar(64) NOT NULL,
+	"IsDefault" bool NOT NULL,
+	CONSTRAINT "CK_PlayerLoadouts_Status" CHECK (null),
+	CONSTRAINT "PK_PlayerLoadouts" PRIMARY KEY ("PK"),
+	CONSTRAINT "FK_PlayerLoadouts_Users_CreatedBy" FOREIGN KEY ("CreatedBy") REFERENCES public."Users"("Id") ON DELETE RESTRICT,
+	CONSTRAINT "FK_PlayerLoadouts_Users_UpdatedBy" FOREIGN KEY ("UpdatedBy") REFERENCES public."Users"("Id") ON DELETE RESTRICT,
+	CONSTRAINT "FK_PlayerLoadouts_Users_UserPK" FOREIGN KEY ("UserPK") REFERENCES public."Users"("Id") ON DELETE RESTRICT
+);
+CREATE UNIQUE INDEX "IX_PlayerLoadouts_Code" ON public."PlayerLoadouts" ("Code");
+CREATE INDEX "IX_PlayerLoadouts_CreatedBy" ON public."PlayerLoadouts" ("CreatedBy");
+CREATE INDEX "IX_PlayerLoadouts_UpdatedBy" ON public."PlayerLoadouts" ("UpdatedBy");
+CREATE UNIQUE INDEX "IX_PlayerLoadouts_UserPK_RulesetKey_Name" ON public."PlayerLoadouts" ("UserPK","RulesetKey","Name");
+
+-- Drop table
+
+-- DROP TABLE public."PlayerMissions";
+
+CREATE TABLE public."PlayerMissions" (
+	"PK" uuid NOT NULL DEFAULT gen_random_uuid(),
+	"PlayerPK" uuid NOT NULL,
+	"MissionKey" varchar(64) NOT NULL,
+	"Progress" int4 NOT NULL DEFAULT 0,
+	"TargetValue" int4 NOT NULL DEFAULT 10,
+	"IsClaimed" bool NOT NULL DEFAULT false,
+	"CreatedDate" timestamptz NOT NULL DEFAULT CURRENT_TIMESTAMP,
+	"UpdatedDate" timestamptz NOT NULL DEFAULT CURRENT_TIMESTAMP,
+	"Status" varchar(24) NOT NULL DEFAULT 'ACTIVE'::character varying,
+	"IsCompleted" bool NOT NULL DEFAULT false,
+	"Code" varchar(40) NOT NULL DEFAULT 'MSN0001'::character varying,
+	"CreatedBy" uuid NULL,
+	"UpdatedBy" uuid NULL,
+	CONSTRAINT "IX_PlayerMissions_PlayerPK_MissionKey" UNIQUE ("PlayerPK","MissionKey"),
+	CONSTRAINT "PK_PlayerMissions" PRIMARY KEY ("PK"),
+	CONSTRAINT "FK_PlayerMissions_Users_PlayerPK" FOREIGN KEY ("PlayerPK") REFERENCES public."Users"("Id") ON DELETE CASCADE
+);
+
+-- Drop table
+
+-- DROP TABLE public."PlayerSettings";
+
+CREATE TABLE public."PlayerSettings" (
+	"PK" uuid NOT NULL DEFAULT gen_random_uuid(),
+	"PlayerPK" uuid NOT NULL,
+	"Sound" bool NOT NULL DEFAULT true,
+	"Language" varchar(10) NOT NULL DEFAULT 'th'::character varying,
+	"Analytics" bool NOT NULL DEFAULT true,
+	"CreatedDate" timestamptz NOT NULL DEFAULT CURRENT_TIMESTAMP,
+	"CreatedBy" uuid NULL,
+	"UpdatedDate" timestamptz NOT NULL DEFAULT CURRENT_TIMESTAMP,
+	"UpdatedBy" uuid NULL,
+	"Code" varchar(40) NOT NULL DEFAULT 'SET0001'::character varying,
+	"Status" varchar(24) NOT NULL DEFAULT 'ACTIVE'::character varying,
+	CONSTRAINT "PK_PlayerSettings" PRIMARY KEY ("PK"),
+	CONSTRAINT "FK_PlayerSettings_Users_PlayerPK" FOREIGN KEY ("PlayerPK") REFERENCES public."Users"("Id") ON DELETE CASCADE
+);
+CREATE UNIQUE INDEX "IX_PlayerSettings_PlayerPK" ON public."PlayerSettings" ("PlayerPK");
+
+-- Drop table
+
+-- DROP TABLE public."RefreshTokens";
+
+CREATE TABLE public."RefreshTokens" (
+	"Id" uuid NOT NULL DEFAULT gen_random_uuid(),
+	"UserPK" uuid NOT NULL,
+	"TokenHash" varchar(64) NOT NULL,
+	"CreatedTokenDate" timestamptz NOT NULL,
+	"ExpiresDate" timestamptz NOT NULL,
+	"RevokedDate" timestamptz NULL,
+	"ReplacedByPK" uuid NULL,
+	"Code" varchar(40) NOT NULL,
+	"CreatedBy" uuid NULL,
+	"CreatedDate" timestamptz NOT NULL DEFAULT CURRENT_TIMESTAMP,
+	"Status" varchar(24) NOT NULL DEFAULT 'ACTIVE'::character varying,
+	"UpdatedBy" uuid NULL,
+	"UpdatedDate" timestamptz NOT NULL DEFAULT CURRENT_TIMESTAMP,
+	CONSTRAINT "CK_RefreshTokens_Status" CHECK (null),
+	CONSTRAINT "PK_RefreshTokens" PRIMARY KEY ("Id"),
+	CONSTRAINT "FK_RefreshTokens_RefreshTokens_ReplacedByPK" FOREIGN KEY ("ReplacedByPK") REFERENCES public."RefreshTokens"("Id") ON DELETE RESTRICT,
+	CONSTRAINT "FK_RefreshTokens_Users_CreatedBy" FOREIGN KEY ("CreatedBy") REFERENCES public."Users"("Id") ON DELETE RESTRICT,
+	CONSTRAINT "FK_RefreshTokens_Users_UpdatedBy" FOREIGN KEY ("UpdatedBy") REFERENCES public."Users"("Id") ON DELETE RESTRICT,
+	CONSTRAINT "FK_RefreshTokens_Users_UserPK" FOREIGN KEY ("UserPK") REFERENCES public."Users"("Id") ON DELETE RESTRICT
+);
+CREATE UNIQUE INDEX "IX_RefreshTokens_Code" ON public."RefreshTokens" ("Code");
+CREATE INDEX "IX_RefreshTokens_CreatedBy" ON public."RefreshTokens" ("CreatedBy");
+CREATE INDEX "IX_RefreshTokens_ReplacedByPK" ON public."RefreshTokens" ("ReplacedByPK");
+CREATE UNIQUE INDEX "IX_RefreshTokens_TokenHash" ON public."RefreshTokens" ("TokenHash");
+CREATE INDEX "IX_RefreshTokens_UpdatedBy" ON public."RefreshTokens" ("UpdatedBy");
+CREATE INDEX "IX_RefreshTokens_UserPK" ON public."RefreshTokens" ("UserPK");
+
+-- Drop table
+
+-- DROP TABLE public."SabotageCards";
+
+CREATE TABLE public."SabotageCards" (
+	"PK" uuid NOT NULL DEFAULT gen_random_uuid(),
+	"Code" varchar(40) NOT NULL,
+	"CreatedDate" timestamptz NOT NULL DEFAULT CURRENT_TIMESTAMP,
+	"CreatedBy" uuid NULL,
+	"UpdatedDate" timestamptz NOT NULL DEFAULT CURRENT_TIMESTAMP,
+	"UpdatedBy" uuid NULL,
+	"Status" varchar(24) NOT NULL,
+	"CardKey" varchar(64) NOT NULL,
+	"DisplayName" varchar(160) NOT NULL,
+	"Kind" varchar(16) NOT NULL,
+	"Tier" int2 NULL,
+	"EnergyCostPct" numeric(5,2) NOT NULL,
+	"EffectDurationSeconds" numeric(7,3) NOT NULL,
+	"CounterActionCode" varchar(64) NULL,
+	"EffectConfig" jsonb NOT NULL,
+	"RulesetKey" varchar(64) NOT NULL,
+	CONSTRAINT "CK_SabotageCards_Status" CHECK (null),
+	CONSTRAINT "PK_SabotageCards" PRIMARY KEY ("PK"),
+	CONSTRAINT "FK_SabotageCards_Users_CreatedBy" FOREIGN KEY ("CreatedBy") REFERENCES public."Users"("Id") ON DELETE RESTRICT,
+	CONSTRAINT "FK_SabotageCards_Users_UpdatedBy" FOREIGN KEY ("UpdatedBy") REFERENCES public."Users"("Id") ON DELETE RESTRICT
+);
+CREATE UNIQUE INDEX "IX_SabotageCards_Code" ON public."SabotageCards" ("Code");
+CREATE INDEX "IX_SabotageCards_CreatedBy" ON public."SabotageCards" ("CreatedBy");
+CREATE UNIQUE INDEX "IX_SabotageCards_RulesetKey_CardKey" ON public."SabotageCards" ("RulesetKey","CardKey");
+CREATE INDEX "IX_SabotageCards_UpdatedBy" ON public."SabotageCards" ("UpdatedBy");
+
+-- Drop table
+
+-- DROP TABLE public."Stages";
+
+CREATE TABLE public."Stages" (
+	"PK" uuid NOT NULL DEFAULT gen_random_uuid(),
+	"Code" varchar(40) NOT NULL,
+	"CreatedDate" timestamptz NOT NULL DEFAULT CURRENT_TIMESTAMP,
+	"CreatedBy" uuid NULL,
+	"UpdatedDate" timestamptz NOT NULL DEFAULT CURRENT_TIMESTAMP,
+	"UpdatedBy" uuid NULL,
+	"Status" varchar(24) NOT NULL,
+	"StageKey" varchar(64) NOT NULL,
+	"DisplayName" varchar(160) NOT NULL,
+	"SortOrder" int4 NOT NULL,
+	"RequiredUnlockStars" int4 NOT NULL,
+	"DefaultConfigVersion" int4 NOT NULL,
+	CONSTRAINT "PK_Stages" PRIMARY KEY ("PK"),
+	CONSTRAINT "FK_Stages_Users_CreatedBy" FOREIGN KEY ("CreatedBy") REFERENCES public."Users"("Id") ON DELETE RESTRICT,
+	CONSTRAINT "FK_Stages_Users_UpdatedBy" FOREIGN KEY ("UpdatedBy") REFERENCES public."Users"("Id") ON DELETE RESTRICT
+);
+CREATE UNIQUE INDEX "IX_Stages_Code" ON public."Stages" ("Code");
+CREATE INDEX "IX_Stages_CreatedBy" ON public."Stages" ("CreatedBy");
+CREATE UNIQUE INDEX "IX_Stages_StageKey" ON public."Stages" ("StageKey");
+CREATE INDEX "IX_Stages_UpdatedBy" ON public."Stages" ("UpdatedBy");
+
+-- Drop table
+
+-- DROP TABLE public."Upgrades";
+
+CREATE TABLE public."Upgrades" (
+	"PK" uuid NOT NULL DEFAULT gen_random_uuid(),
+	"Code" varchar(40) NOT NULL,
+	"CreatedDate" timestamptz NOT NULL DEFAULT CURRENT_TIMESTAMP,
+	"CreatedBy" uuid NULL,
+	"UpdatedDate" timestamptz NOT NULL DEFAULT CURRENT_TIMESTAMP,
+	"UpdatedBy" uuid NULL,
+	"Status" varchar(24) NOT NULL,
+	"UpgradeKey" varchar(64) NOT NULL,
+	"DisplayName" varchar(160) NOT NULL,
+	"Category" varchar(32) NOT NULL,
+	"CurrencyCode" varchar(32) NOT NULL,
+	"Price" numeric(20,4) NOT NULL,
+	"MaxLevel" int4 NOT NULL,
+	"EffectConfig" jsonb NULL,
+	"Description" varchar(256) NULL,
+	"ImageUrl" text NULL,
+	CONSTRAINT "CK_Upgrades_Status" CHECK (null),
+	CONSTRAINT "PK_Upgrades" PRIMARY KEY ("PK"),
+	CONSTRAINT "FK_Upgrades_Users_CreatedBy" FOREIGN KEY ("CreatedBy") REFERENCES public."Users"("Id") ON DELETE RESTRICT,
+	CONSTRAINT "FK_Upgrades_Users_UpdatedBy" FOREIGN KEY ("UpdatedBy") REFERENCES public."Users"("Id") ON DELETE RESTRICT
+);
+CREATE UNIQUE INDEX "IX_Upgrades_Code" ON public."Upgrades" ("Code");
+CREATE INDEX "IX_Upgrades_CreatedBy" ON public."Upgrades" ("CreatedBy");
+CREATE INDEX "IX_Upgrades_ImageUrl" ON public."Upgrades" ("ImageUrl");
+CREATE INDEX "IX_Upgrades_UpdatedBy" ON public."Upgrades" ("UpdatedBy");
+CREATE UNIQUE INDEX "IX_Upgrades_UpgradeKey" ON public."Upgrades" ("UpgradeKey");
+
+-- Drop table
+
+-- DROP TABLE public."WalletTransactions";
+
+CREATE TABLE public."WalletTransactions" (
+	"PK" uuid NOT NULL DEFAULT gen_random_uuid(),
+	"Code" varchar(40) NOT NULL,
+	"CreatedDate" timestamptz NOT NULL DEFAULT CURRENT_TIMESTAMP,
+	"CreatedBy" uuid NULL,
+	"UpdatedDate" timestamptz NOT NULL DEFAULT CURRENT_TIMESTAMP,
+	"UpdatedBy" uuid NULL,
+	"Status" varchar(24) NOT NULL,
+	"WalletPK" uuid NOT NULL,
+	"TransactionType" varchar(32) NOT NULL,
+	"Amount" numeric(20,4) NOT NULL,
+	"BalanceAfter" numeric(20,4) NOT NULL,
+	"ReferenceType" varchar(64) NULL,
+	"ReferencePK" uuid NULL,
+	"ReferenceCode" varchar(40) NULL,
+	"Description" varchar(256) NULL,
+	"ReversalOfPK" uuid NULL,
+	CONSTRAINT "CK_WalletTransactions_Status" CHECK (null),
+	CONSTRAINT "PK_WalletTransactions" PRIMARY KEY ("PK"),
+	CONSTRAINT "FK_WalletTransactions_Users_CreatedBy" FOREIGN KEY ("CreatedBy") REFERENCES public."Users"("Id") ON DELETE RESTRICT,
+	CONSTRAINT "FK_WalletTransactions_Users_UpdatedBy" FOREIGN KEY ("UpdatedBy") REFERENCES public."Users"("Id") ON DELETE RESTRICT,
+	CONSTRAINT "FK_WalletTransactions_WalletTransactions_ReversalOfPK" FOREIGN KEY ("ReversalOfPK") REFERENCES public."WalletTransactions"("PK") ON DELETE RESTRICT,
+	CONSTRAINT "FK_WalletTransactions_Wallets_WalletPK" FOREIGN KEY ("WalletPK") REFERENCES public."Wallets"("PK") ON DELETE RESTRICT
+);
+CREATE UNIQUE INDEX "IX_WalletTransactions_Code" ON public."WalletTransactions" ("Code");
+CREATE INDEX "IX_WalletTransactions_CreatedBy" ON public."WalletTransactions" ("CreatedBy");
+CREATE INDEX "IX_WalletTransactions_ReversalOfPK" ON public."WalletTransactions" ("ReversalOfPK");
+CREATE INDEX "IX_WalletTransactions_UpdatedBy" ON public."WalletTransactions" ("UpdatedBy");
+CREATE INDEX "IX_WalletTransactions_WalletPK_CreatedDate" ON public."WalletTransactions" ("WalletPK","CreatedDate");
+
+-- Drop table
+
+-- DROP TABLE public."AspNetRoleClaims";
+
+CREATE TABLE public."AspNetRoleClaims" (
+	"Id" int4 NOT NULL GENERATED BY DEFAULT AS IDENTITY,
+	"RoleId" uuid NOT NULL,
+	"ClaimType" text NULL,
+	"ClaimValue" text NULL,
+	CONSTRAINT "PK_AspNetRoleClaims" PRIMARY KEY ("Id"),
+	CONSTRAINT "FK_AspNetRoleClaims_AspNetRoles_RoleId" FOREIGN KEY ("RoleId") REFERENCES public."AspNetRoles"("Id") ON DELETE CASCADE
+);
+CREATE INDEX "IX_AspNetRoleClaims_RoleId" ON public."AspNetRoleClaims" ("RoleId");
+
+-- Drop table
+
+-- DROP TABLE public."MatchParticipants";
+
+CREATE TABLE public."MatchParticipants" (
+	"PK" uuid NOT NULL DEFAULT gen_random_uuid(),
+	"Code" varchar(40) NOT NULL,
+	"CreatedDate" timestamptz NOT NULL DEFAULT CURRENT_TIMESTAMP,
+	"CreatedBy" uuid NULL,
+	"UpdatedDate" timestamptz NOT NULL DEFAULT CURRENT_TIMESTAMP,
+	"UpdatedBy" uuid NULL,
+	"Status" varchar(24) NOT NULL,
+	"MatchPK" uuid NOT NULL,
+	"UserPK" uuid NOT NULL,
+	"TeamNumber" int2 NOT NULL,
+	"RatingBefore" int4 NULL,
+	"RatingAfter" int4 NULL,
+	"JoinedDate" timestamptz NOT NULL,
+	"DisconnectedDate" timestamptz NULL,
+	"DeckSnapshot" jsonb NULL,
+	"DefenseCardCode" varchar(64) NULL,
+	CONSTRAINT "CK_MatchParticipants_Status" CHECK (null),
+	CONSTRAINT "PK_MatchParticipants" PRIMARY KEY ("PK"),
+	CONSTRAINT "FK_MatchParticipants_Matches_MatchPK" FOREIGN KEY ("MatchPK") REFERENCES public."Matches"("PK") ON DELETE RESTRICT,
+	CONSTRAINT "FK_MatchParticipants_Users_CreatedBy" FOREIGN KEY ("CreatedBy") REFERENCES public."Users"("Id") ON DELETE RESTRICT,
+	CONSTRAINT "FK_MatchParticipants_Users_UpdatedBy" FOREIGN KEY ("UpdatedBy") REFERENCES public."Users"("Id") ON DELETE RESTRICT,
+	CONSTRAINT "FK_MatchParticipants_Users_UserPK" FOREIGN KEY ("UserPK") REFERENCES public."Users"("Id") ON DELETE RESTRICT
+);
+CREATE UNIQUE INDEX "IX_MatchParticipants_Code" ON public."MatchParticipants" ("Code");
+CREATE INDEX "IX_MatchParticipants_CreatedBy" ON public."MatchParticipants" ("CreatedBy");
+CREATE UNIQUE INDEX "IX_MatchParticipants_MatchPK_UserPK" ON public."MatchParticipants" ("MatchPK","UserPK");
+CREATE INDEX "IX_MatchParticipants_UpdatedBy" ON public."MatchParticipants" ("UpdatedBy");
+CREATE INDEX "IX_MatchParticipants_UserPK_JoinedDate" ON public."MatchParticipants" ("UserPK","JoinedDate");
+
+-- Drop table
+
+-- DROP TABLE public."MatchResults";
+
+CREATE TABLE public."MatchResults" (
+	"PK" uuid NOT NULL DEFAULT gen_random_uuid(),
+	"Code" varchar(40) NOT NULL,
+	"CreatedDate" timestamptz NOT NULL DEFAULT CURRENT_TIMESTAMP,
+	"CreatedBy" uuid NULL,
+	"UpdatedDate" timestamptz NOT NULL DEFAULT CURRENT_TIMESTAMP,
+	"UpdatedBy" uuid NULL,
+	"Status" varchar(24) NOT NULL,
+	"MatchPK" uuid NOT NULL,
+	"ParticipantPK" uuid NOT NULL,
+	"TeamNumber" int2 NOT NULL,
+	"GrossRevenue" numeric(12,2) NOT NULL,
+	"NetProfit" numeric(12,2) NOT NULL,
+	"EarnedStars" int4 NOT NULL,
+	"Outcome" varchar(24) NOT NULL,
+	"RatingChange" int4 NULL,
+	"FinalizedDate" timestamptz NOT NULL,
+	CONSTRAINT "CK_MatchResults_Status" CHECK (null),
+	CONSTRAINT "PK_MatchResults" PRIMARY KEY ("PK"),
+	CONSTRAINT "FK_MatchResults_MatchParticipants_ParticipantPK" FOREIGN KEY ("ParticipantPK") REFERENCES public."MatchParticipants"("PK") ON DELETE RESTRICT,
+	CONSTRAINT "FK_MatchResults_Matches_MatchPK" FOREIGN KEY ("MatchPK") REFERENCES public."Matches"("PK") ON DELETE RESTRICT,
+	CONSTRAINT "FK_MatchResults_Users_CreatedBy" FOREIGN KEY ("CreatedBy") REFERENCES public."Users"("Id") ON DELETE RESTRICT,
+	CONSTRAINT "FK_MatchResults_Users_UpdatedBy" FOREIGN KEY ("UpdatedBy") REFERENCES public."Users"("Id") ON DELETE RESTRICT
+);
+CREATE UNIQUE INDEX "IX_MatchResults_Code" ON public."MatchResults" ("Code");
+CREATE INDEX "IX_MatchResults_CreatedBy" ON public."MatchResults" ("CreatedBy");
+CREATE UNIQUE INDEX "IX_MatchResults_MatchPK_ParticipantPK" ON public."MatchResults" ("MatchPK","ParticipantPK");
+CREATE INDEX "IX_MatchResults_ParticipantPK" ON public."MatchResults" ("ParticipantPK");
+CREATE INDEX "IX_MatchResults_UpdatedBy" ON public."MatchResults" ("UpdatedBy");
+
+-- Drop table
+
+-- DROP TABLE public."MatchSabotageEvents";
+
+CREATE TABLE public."MatchSabotageEvents" (
+	"PK" uuid NOT NULL DEFAULT gen_random_uuid(),
+	"Code" varchar(40) NOT NULL,
+	"CreatedDate" timestamptz NOT NULL DEFAULT CURRENT_TIMESTAMP,
+	"CreatedBy" uuid NULL,
+	"UpdatedDate" timestamptz NOT NULL DEFAULT CURRENT_TIMESTAMP,
+	"UpdatedBy" uuid NULL,
+	"Status" varchar(24) NOT NULL,
+	"MatchPK" uuid NOT NULL,
+	"SourceParticipantPK" uuid NOT NULL,
+	"TargetParticipantPK" uuid NOT NULL,
+	"CardPK" uuid NOT NULL,
+	"EventSequence" int8 NOT NULL,
+	"TriggeredDate" timestamptz NOT NULL,
+	"RespondByDate" timestamptz NULL,
+	"ResolvedDate" timestamptz NULL,
+	"CounterActionCode" varchar(64) NULL,
+	"ResultCode" varchar(32) NULL,
+	"EnergySpentPct" numeric(5,2) NOT NULL,
+	"EffectSnapshot" jsonb NOT NULL,
+	"ImmunityUntilDate" timestamptz NULL,
+	CONSTRAINT "CK_MatchSabotageEvents_Status" CHECK (null),
+	CONSTRAINT "PK_MatchSabotageEvents" PRIMARY KEY ("PK"),
+	CONSTRAINT "FK_MatchSabotageEvents_MatchParticipants_SourceParticipantPK" FOREIGN KEY ("SourceParticipantPK") REFERENCES public."MatchParticipants"("PK") ON DELETE RESTRICT,
+	CONSTRAINT "FK_MatchSabotageEvents_MatchParticipants_TargetParticipantPK" FOREIGN KEY ("TargetParticipantPK") REFERENCES public."MatchParticipants"("PK") ON DELETE RESTRICT,
+	CONSTRAINT "FK_MatchSabotageEvents_Matches_MatchPK" FOREIGN KEY ("MatchPK") REFERENCES public."Matches"("PK") ON DELETE RESTRICT,
+	CONSTRAINT "FK_MatchSabotageEvents_SabotageCards_CardPK" FOREIGN KEY ("CardPK") REFERENCES public."SabotageCards"("PK") ON DELETE RESTRICT,
+	CONSTRAINT "FK_MatchSabotageEvents_Users_CreatedBy" FOREIGN KEY ("CreatedBy") REFERENCES public."Users"("Id") ON DELETE RESTRICT,
+	CONSTRAINT "FK_MatchSabotageEvents_Users_UpdatedBy" FOREIGN KEY ("UpdatedBy") REFERENCES public."Users"("Id") ON DELETE RESTRICT
+);
+CREATE INDEX "IX_MatchSabotageEvents_CardPK" ON public."MatchSabotageEvents" ("CardPK");
+CREATE UNIQUE INDEX "IX_MatchSabotageEvents_Code" ON public."MatchSabotageEvents" ("Code");
+CREATE INDEX "IX_MatchSabotageEvents_CreatedBy" ON public."MatchSabotageEvents" ("CreatedBy");
+CREATE UNIQUE INDEX "IX_MatchSabotageEvents_MatchPK_EventSequence" ON public."MatchSabotageEvents" ("MatchPK","EventSequence");
+CREATE INDEX "IX_MatchSabotageEvents_SourceParticipantPK" ON public."MatchSabotageEvents" ("SourceParticipantPK");
+CREATE INDEX "IX_MatchSabotageEvents_TargetParticipantPK" ON public."MatchSabotageEvents" ("TargetParticipantPK");
+CREATE INDEX "IX_MatchSabotageEvents_UpdatedBy" ON public."MatchSabotageEvents" ("UpdatedBy");
+
+-- Drop table
+
+-- DROP TABLE public."PlayerLoadoutCards";
+
+CREATE TABLE public."PlayerLoadoutCards" (
+	"PK" uuid NOT NULL DEFAULT gen_random_uuid(),
+	"Code" varchar(40) NOT NULL,
+	"CreatedDate" timestamptz NOT NULL DEFAULT CURRENT_TIMESTAMP,
+	"CreatedBy" uuid NULL,
+	"UpdatedDate" timestamptz NOT NULL DEFAULT CURRENT_TIMESTAMP,
+	"UpdatedBy" uuid NULL,
+	"Status" varchar(24) NOT NULL,
+	"LoadoutPK" uuid NOT NULL,
+	"CardPK" uuid NOT NULL,
+	"SlotType" varchar(16) NOT NULL,
+	"SlotNumber" int2 NOT NULL,
+	CONSTRAINT "CK_PlayerLoadoutCards_Status" CHECK (null),
+	CONSTRAINT "PK_PlayerLoadoutCards" PRIMARY KEY ("PK"),
+	CONSTRAINT "FK_PlayerLoadoutCards_PlayerLoadouts_LoadoutPK" FOREIGN KEY ("LoadoutPK") REFERENCES public."PlayerLoadouts"("PK") ON DELETE RESTRICT,
+	CONSTRAINT "FK_PlayerLoadoutCards_SabotageCards_CardPK" FOREIGN KEY ("CardPK") REFERENCES public."SabotageCards"("PK") ON DELETE RESTRICT,
+	CONSTRAINT "FK_PlayerLoadoutCards_Users_CreatedBy" FOREIGN KEY ("CreatedBy") REFERENCES public."Users"("Id") ON DELETE RESTRICT,
+	CONSTRAINT "FK_PlayerLoadoutCards_Users_UpdatedBy" FOREIGN KEY ("UpdatedBy") REFERENCES public."Users"("Id") ON DELETE RESTRICT
+);
+CREATE INDEX "IX_PlayerLoadoutCards_CardPK" ON public."PlayerLoadoutCards" ("CardPK");
+CREATE UNIQUE INDEX "IX_PlayerLoadoutCards_Code" ON public."PlayerLoadoutCards" ("Code");
+CREATE INDEX "IX_PlayerLoadoutCards_CreatedBy" ON public."PlayerLoadoutCards" ("CreatedBy");
+CREATE UNIQUE INDEX "IX_PlayerLoadoutCards_LoadoutPK_CardPK_SlotType" ON public."PlayerLoadoutCards" ("LoadoutPK","CardPK","SlotType");
+CREATE UNIQUE INDEX "IX_PlayerLoadoutCards_LoadoutPK_SlotType_SlotNumber" ON public."PlayerLoadoutCards" ("LoadoutPK","SlotType","SlotNumber");
+CREATE INDEX "IX_PlayerLoadoutCards_UpdatedBy" ON public."PlayerLoadoutCards" ("UpdatedBy");
+
+-- Drop table
+
+-- DROP TABLE public."PlayerStageProgress";
+
+CREATE TABLE public."PlayerStageProgress" (
+	"PK" uuid NOT NULL DEFAULT gen_random_uuid(),
+	"Code" varchar(40) NOT NULL,
+	"CreatedDate" timestamptz NOT NULL DEFAULT CURRENT_TIMESTAMP,
+	"CreatedBy" uuid NULL,
+	"UpdatedDate" timestamptz NOT NULL DEFAULT CURRENT_TIMESTAMP,
+	"UpdatedBy" uuid NULL,
+	"Status" varchar(24) NOT NULL,
+	"UserPK" uuid NOT NULL,
+	"StagePK" uuid NOT NULL,
+	"BestStars" int4 NOT NULL,
+	"TotalStars" int4 NOT NULL,
+	"BestNetProfit" numeric(12,2) NOT NULL,
+	"FirstCompletedDate" timestamptz NULL,
+	"LastPlayedDate" timestamptz NULL,
+	CONSTRAINT "CK_PlayerStageProgress_NonNegative" CHECK (null),
+	CONSTRAINT "CK_PlayerStageProgress_Status" CHECK (null),
+	CONSTRAINT "PK_PlayerStageProgress" PRIMARY KEY ("PK"),
+	CONSTRAINT "FK_PlayerStageProgress_Stages_StagePK" FOREIGN KEY ("StagePK") REFERENCES public."Stages"("PK") ON DELETE RESTRICT,
+	CONSTRAINT "FK_PlayerStageProgress_Users_CreatedBy" FOREIGN KEY ("CreatedBy") REFERENCES public."Users"("Id") ON DELETE RESTRICT,
+	CONSTRAINT "FK_PlayerStageProgress_Users_UpdatedBy" FOREIGN KEY ("UpdatedBy") REFERENCES public."Users"("Id") ON DELETE RESTRICT,
+	CONSTRAINT "FK_PlayerStageProgress_Users_UserPK" FOREIGN KEY ("UserPK") REFERENCES public."Users"("Id") ON DELETE RESTRICT
+);
+CREATE UNIQUE INDEX "IX_PlayerStageProgress_Code" ON public."PlayerStageProgress" ("Code");
+CREATE INDEX "IX_PlayerStageProgress_CreatedBy" ON public."PlayerStageProgress" ("CreatedBy");
+CREATE INDEX "IX_PlayerStageProgress_StagePK" ON public."PlayerStageProgress" ("StagePK");
+CREATE INDEX "IX_PlayerStageProgress_UpdatedBy" ON public."PlayerStageProgress" ("UpdatedBy");
+CREATE UNIQUE INDEX "IX_PlayerStageProgress_UserPK_StagePK" ON public."PlayerStageProgress" ("UserPK","StagePK");
+
+-- Drop table
+
+-- DROP TABLE public."PlayerUpgrades";
+
+CREATE TABLE public."PlayerUpgrades" (
+	"PK" uuid NOT NULL DEFAULT gen_random_uuid(),
+	"Code" varchar(40) NOT NULL,
+	"CreatedDate" timestamptz NOT NULL DEFAULT CURRENT_TIMESTAMP,
+	"CreatedBy" uuid NULL,
+	"UpdatedDate" timestamptz NOT NULL DEFAULT CURRENT_TIMESTAMP,
+	"UpdatedBy" uuid NULL,
+	"Status" varchar(24) NOT NULL,
+	"PlayerPK" uuid NOT NULL,
+	"UpgradePK" uuid NOT NULL,
+	"Level" int4 NOT NULL,
+	"PurchasedDate" timestamptz NULL,
+	CONSTRAINT "CK_PlayerUpgrades_Status" CHECK (null),
+	CONSTRAINT "PK_PlayerUpgrades" PRIMARY KEY ("PK"),
+	CONSTRAINT "FK_PlayerUpgrades_Upgrades_UpgradePK" FOREIGN KEY ("UpgradePK") REFERENCES public."Upgrades"("PK") ON DELETE RESTRICT,
+	CONSTRAINT "FK_PlayerUpgrades_Users_CreatedBy" FOREIGN KEY ("CreatedBy") REFERENCES public."Users"("Id") ON DELETE RESTRICT,
+	CONSTRAINT "FK_PlayerUpgrades_Users_PlayerPK" FOREIGN KEY ("PlayerPK") REFERENCES public."Users"("Id") ON DELETE RESTRICT,
+	CONSTRAINT "FK_PlayerUpgrades_Users_UpdatedBy" FOREIGN KEY ("UpdatedBy") REFERENCES public."Users"("Id") ON DELETE RESTRICT,
+	CONSTRAINT "FK_PlayerUpgrades_Users_UserPK" FOREIGN KEY ("PlayerPK") REFERENCES public."Users"("Id")
+);
+CREATE UNIQUE INDEX "IX_PlayerUpgrades_Code" ON public."PlayerUpgrades" ("Code");
+CREATE INDEX "IX_PlayerUpgrades_CreatedBy" ON public."PlayerUpgrades" ("CreatedBy");
+CREATE UNIQUE INDEX "IX_PlayerUpgrades_PlayerPK_UpgradeKey" ON public."PlayerUpgrades" ("PlayerPK","UpgradePK");
+CREATE INDEX "IX_PlayerUpgrades_UpdatedBy" ON public."PlayerUpgrades" ("UpdatedBy");
+CREATE INDEX "IX_PlayerUpgrades_UpgradePK" ON public."PlayerUpgrades" ("UpgradePK");
+
+-- Drop table
+
+-- DROP TABLE public."StageConfigs";
+
+CREATE TABLE public."StageConfigs" (
+	"PK" uuid NOT NULL DEFAULT gen_random_uuid(),
+	"Code" varchar(40) NOT NULL,
+	"CreatedDate" timestamptz NOT NULL DEFAULT CURRENT_TIMESTAMP,
+	"CreatedBy" uuid NULL,
+	"UpdatedDate" timestamptz NOT NULL DEFAULT CURRENT_TIMESTAMP,
+	"UpdatedBy" uuid NULL,
+	"Status" varchar(24) NOT NULL,
+	"StagePK" uuid NOT NULL,
+	"ConfigVersion" int4 NOT NULL,
+	"RulesetKey" varchar(64) NOT NULL,
+	"DurationSeconds" int4 NOT NULL,
+	"TargetSalesAmount" numeric(12,2) NULL,
+	"MaxTableCapacity" int4 NOT NULL,
+	"DeliveryQueueLimit" int4 NOT NULL,
+	"RawMaterialCostRate" numeric(7,6) NULL,
+	"ChaosConfig" jsonb NOT NULL,
+	"PublishedDate" timestamptz NULL,
+	CONSTRAINT "AK_StageConfigs_StagePK_ConfigVersion" UNIQUE ("StagePK","ConfigVersion"),
+	CONSTRAINT "PK_StageConfigs" PRIMARY KEY ("PK"),
+	CONSTRAINT "FK_StageConfigs_Stages_StagePK" FOREIGN KEY ("StagePK") REFERENCES public."Stages"("PK") ON DELETE RESTRICT,
+	CONSTRAINT "FK_StageConfigs_Users_CreatedBy" FOREIGN KEY ("CreatedBy") REFERENCES public."Users"("Id") ON DELETE RESTRICT,
+	CONSTRAINT "FK_StageConfigs_Users_UpdatedBy" FOREIGN KEY ("UpdatedBy") REFERENCES public."Users"("Id") ON DELETE RESTRICT
+);
+CREATE UNIQUE INDEX "IX_StageConfigs_Code" ON public."StageConfigs" ("Code");
+CREATE INDEX "IX_StageConfigs_CreatedBy" ON public."StageConfigs" ("CreatedBy");
+CREATE UNIQUE INDEX "IX_StageConfigs_StagePK_ConfigVersion" ON public."StageConfigs" ("StagePK","ConfigVersion");
+CREATE INDEX "IX_StageConfigs_UpdatedBy" ON public."StageConfigs" ("UpdatedBy");
+
+-- Drop table
+
+-- DROP TABLE public."Challenges";
+
+CREATE TABLE public."Challenges" (
+	"PK" uuid NOT NULL DEFAULT gen_random_uuid(),
+	"Code" varchar(40) NOT NULL,
+	"CreatedDate" timestamptz NOT NULL DEFAULT CURRENT_TIMESTAMP,
+	"CreatedBy" uuid NULL,
+	"UpdatedDate" timestamptz NOT NULL DEFAULT CURRENT_TIMESTAMP,
+	"UpdatedBy" uuid NULL,
+	"Status" varchar(24) NOT NULL,
+	"ChallengeKey" varchar(64) NOT NULL,
+	"DisplayName" varchar(160) NOT NULL,
+	"StagePK" uuid NOT NULL,
+	"ConfigVersion" int4 NOT NULL,
+	"RulesetKey" varchar(64) NOT NULL,
+	"StartsDate" timestamptz NOT NULL,
+	"EndsDate" timestamptz NOT NULL,
+	"AttemptLimit" int4 NULL,
+	"RewardConfig" jsonb NOT NULL,
+	CONSTRAINT "CK_Challenges_Status" CHECK (null),
+	CONSTRAINT "PK_Challenges" PRIMARY KEY ("PK"),
+	CONSTRAINT "FK_Challenges_StageConfigs_StagePK_ConfigVersion" FOREIGN KEY ("StagePK","ConfigVersion") REFERENCES public."StageConfigs"("StagePK","ConfigVersion") ON DELETE RESTRICT,
+	CONSTRAINT "FK_Challenges_Users_CreatedBy" FOREIGN KEY ("CreatedBy") REFERENCES public."Users"("Id") ON DELETE RESTRICT,
+	CONSTRAINT "FK_Challenges_Users_UpdatedBy" FOREIGN KEY ("UpdatedBy") REFERENCES public."Users"("Id") ON DELETE RESTRICT
+);
+CREATE UNIQUE INDEX "IX_Challenges_ChallengeKey" ON public."Challenges" ("ChallengeKey");
+CREATE UNIQUE INDEX "IX_Challenges_Code" ON public."Challenges" ("Code");
+CREATE INDEX "IX_Challenges_CreatedBy" ON public."Challenges" ("CreatedBy");
+CREATE INDEX "IX_Challenges_StagePK_ConfigVersion" ON public."Challenges" ("StagePK","ConfigVersion");
+CREATE INDEX "IX_Challenges_UpdatedBy" ON public."Challenges" ("UpdatedBy");
+
+-- Drop table
+
+-- DROP TABLE public."GameSessions";
+
+CREATE TABLE public."GameSessions" (
+	"PK" uuid NOT NULL DEFAULT gen_random_uuid(),
+	"Code" varchar(40) NOT NULL,
+	"CreatedDate" timestamptz NOT NULL DEFAULT CURRENT_TIMESTAMP,
+	"CreatedBy" uuid NULL,
+	"UpdatedDate" timestamptz NOT NULL DEFAULT CURRENT_TIMESTAMP,
+	"UpdatedBy" uuid NULL,
+	"Status" varchar(24) NOT NULL,
+	"UserPK" uuid NOT NULL,
+	"StagePK" uuid NOT NULL,
+	"ConfigVersion" int4 NOT NULL,
+	"RulesetKey" varchar(64) NOT NULL,
+	"SessionType" varchar(24) NOT NULL,
+	"StartedDate" timestamptz NOT NULL,
+	"ExpectedEndDate" timestamptz NOT NULL,
+	"EndedDate" timestamptz NULL,
+	"SettledDate" timestamptz NULL,
+	"ServerSeed" bytea NULL,
+	"SessionVersion" int8 NOT NULL,
+	"GrossRevenue" numeric(12,2) NULL,
+	"NetProfit" numeric(12,2) NULL,
+	"EarnedStars" int4 NULL,
+	"DailyRating" numeric(3,2) NULL,
+	CONSTRAINT "CK_GameSessions_Status" CHECK (null),
+	CONSTRAINT "PK_GameSessions" PRIMARY KEY ("PK"),
+	CONSTRAINT "FK_GameSessions_StageConfigs_StagePK_ConfigVersion" FOREIGN KEY ("StagePK","ConfigVersion") REFERENCES public."StageConfigs"("StagePK","ConfigVersion") ON DELETE RESTRICT,
+	CONSTRAINT "FK_GameSessions_Users_CreatedBy" FOREIGN KEY ("CreatedBy") REFERENCES public."Users"("Id") ON DELETE RESTRICT,
+	CONSTRAINT "FK_GameSessions_Users_UpdatedBy" FOREIGN KEY ("UpdatedBy") REFERENCES public."Users"("Id") ON DELETE RESTRICT,
+	CONSTRAINT "FK_GameSessions_Users_UserPK" FOREIGN KEY ("UserPK") REFERENCES public."Users"("Id") ON DELETE RESTRICT
+);
+CREATE UNIQUE INDEX "IX_GameSessions_Code" ON public."GameSessions" ("Code");
+CREATE INDEX "IX_GameSessions_CreatedBy" ON public."GameSessions" ("CreatedBy");
+CREATE INDEX "IX_GameSessions_StagePK_ConfigVersion" ON public."GameSessions" ("StagePK","ConfigVersion");
+CREATE INDEX "IX_GameSessions_UpdatedBy" ON public."GameSessions" ("UpdatedBy");
+CREATE INDEX "IX_GameSessions_UserPK_StartedDate" ON public."GameSessions" ("UserPK","StartedDate");
+
+-- Drop table
+
+-- DROP TABLE public."MatchActions";
+
+CREATE TABLE public."MatchActions" (
+	"PK" uuid NOT NULL DEFAULT gen_random_uuid(),
+	"Code" varchar(40) NOT NULL,
+	"CreatedDate" timestamptz NOT NULL DEFAULT CURRENT_TIMESTAMP,
+	"CreatedBy" uuid NULL,
+	"UpdatedDate" timestamptz NOT NULL DEFAULT CURRENT_TIMESTAMP,
+	"UpdatedBy" uuid NULL,
+	"Status" varchar(24) NOT NULL,
+	"MatchPK" uuid NOT NULL,
+	"ParticipantPK" uuid NOT NULL,
+	"SequenceNumber" int8 NOT NULL,
+	"ActionCode" varchar(64) NOT NULL,
+	"TargetCode" varchar(40) NULL,
+	"ActionData" jsonb NOT NULL,
+	"ServerReceivedDate" timestamptz NOT NULL,
+	"ClientOccurredDate" timestamptz NULL,
+	"Accepted" bool NOT NULL,
+	"RejectCode" varchar(64) NULL,
+	"MatchVersion" int8 NOT NULL,
+	CONSTRAINT "CK_MatchActions_Status" CHECK (null),
+	CONSTRAINT "PK_MatchActions" PRIMARY KEY ("PK"),
+	CONSTRAINT "FK_MatchActions_MatchParticipants_ParticipantPK" FOREIGN KEY ("ParticipantPK") REFERENCES public."MatchParticipants"("PK") ON DELETE RESTRICT,
+	CONSTRAINT "FK_MatchActions_Matches_MatchPK" FOREIGN KEY ("MatchPK") REFERENCES public."Matches"("PK") ON DELETE RESTRICT,
+	CONSTRAINT "FK_MatchActions_Users_CreatedBy" FOREIGN KEY ("CreatedBy") REFERENCES public."Users"("Id") ON DELETE RESTRICT,
+	CONSTRAINT "FK_MatchActions_Users_UpdatedBy" FOREIGN KEY ("UpdatedBy") REFERENCES public."Users"("Id") ON DELETE RESTRICT
+);
+CREATE UNIQUE INDEX "IX_MatchActions_Code" ON public."MatchActions" ("Code");
+CREATE INDEX "IX_MatchActions_CreatedBy" ON public."MatchActions" ("CreatedBy");
+CREATE UNIQUE INDEX "IX_MatchActions_MatchPK_ParticipantPK_SequenceNumber" ON public."MatchActions" ("MatchPK","ParticipantPK","SequenceNumber");
+CREATE INDEX "IX_MatchActions_ParticipantPK" ON public."MatchActions" ("ParticipantPK");
+CREATE INDEX "IX_MatchActions_UpdatedBy" ON public."MatchActions" ("UpdatedBy");
+
+-- Drop table
+
+-- DROP TABLE public."Orders";
+
+CREATE TABLE public."Orders" (
+	"PK" uuid NOT NULL DEFAULT gen_random_uuid(),
+	"Code" varchar(40) NOT NULL,
+	"CreatedDate" timestamptz NOT NULL DEFAULT CURRENT_TIMESTAMP,
+	"CreatedBy" uuid NULL,
+	"UpdatedDate" timestamptz NOT NULL DEFAULT CURRENT_TIMESTAMP,
+	"UpdatedBy" uuid NULL,
+	"Status" varchar(24) NOT NULL,
+	"SessionPK" uuid NOT NULL,
+	"OrderSequence" int4 NOT NULL,
+	"OrderType" varchar(24) NOT NULL,
+	"MenuCode" varchar(64) NOT NULL,
+	"RequestedTaste" jsonb NOT NULL,
+	"SpawnedDate" timestamptz NOT NULL,
+	"PatienceDeadlineDate" timestamptz NULL,
+	"ResolvedDate" timestamptz NULL,
+	"PaymentMethod" varchar(32) NOT NULL,
+	"IsDelivery" bool NOT NULL,
+	CONSTRAINT "CK_Orders_Status" CHECK (null),
+	CONSTRAINT "PK_Orders" PRIMARY KEY ("PK"),
+	CONSTRAINT "FK_Orders_GameSessions_SessionPK" FOREIGN KEY ("SessionPK") REFERENCES public."GameSessions"("PK") ON DELETE RESTRICT,
+	CONSTRAINT "FK_Orders_Users_CreatedBy" FOREIGN KEY ("CreatedBy") REFERENCES public."Users"("Id") ON DELETE RESTRICT,
+	CONSTRAINT "FK_Orders_Users_UpdatedBy" FOREIGN KEY ("UpdatedBy") REFERENCES public."Users"("Id") ON DELETE RESTRICT
+);
+CREATE UNIQUE INDEX "IX_Orders_Code" ON public."Orders" ("Code");
+CREATE INDEX "IX_Orders_CreatedBy" ON public."Orders" ("CreatedBy");
+CREATE UNIQUE INDEX "IX_Orders_SessionPK_OrderSequence" ON public."Orders" ("SessionPK","OrderSequence");
+CREATE INDEX "IX_Orders_UpdatedBy" ON public."Orders" ("UpdatedBy");
+
+-- Drop table
+
+-- DROP TABLE public."ChallengeRuns";
+
+CREATE TABLE public."ChallengeRuns" (
+	"PK" uuid NOT NULL DEFAULT gen_random_uuid(),
+	"Code" varchar(40) NOT NULL,
+	"CreatedDate" timestamptz NOT NULL DEFAULT CURRENT_TIMESTAMP,
+	"CreatedBy" uuid NULL,
+	"UpdatedDate" timestamptz NOT NULL DEFAULT CURRENT_TIMESTAMP,
+	"UpdatedBy" uuid NULL,
+	"Status" varchar(24) NOT NULL,
+	"ChallengePK" uuid NOT NULL,
+	"UserPK" uuid NOT NULL,
+	"RunSequence" int4 NOT NULL,
+	"StartedDate" timestamptz NOT NULL,
+	"ExpiresDate" timestamptz NOT NULL,
+	"SubmittedDate" timestamptz NULL,
+	"ValidatedDate" timestamptz NULL,
+	"RunTicketHash" bpchar(64) NOT NULL,
+	"EventEvidence" jsonb NULL,
+	"CalculatedScore" numeric(12,2) NULL,
+	"CalculatedNetProfit" numeric(12,2) NULL,
+	"CalculatedStars" int4 NULL,
+	"ValidationCode" varchar(32) NULL,
+	"RankSnapshot" int4 NULL,
+	CONSTRAINT "CK_ChallengeRuns_Status" CHECK (null),
+	CONSTRAINT "PK_ChallengeRuns" PRIMARY KEY ("PK"),
+	CONSTRAINT "FK_ChallengeRuns_Challenges_ChallengePK" FOREIGN KEY ("ChallengePK") REFERENCES public."Challenges"("PK") ON DELETE RESTRICT,
+	CONSTRAINT "FK_ChallengeRuns_Users_CreatedBy" FOREIGN KEY ("CreatedBy") REFERENCES public."Users"("Id") ON DELETE RESTRICT,
+	CONSTRAINT "FK_ChallengeRuns_Users_UpdatedBy" FOREIGN KEY ("UpdatedBy") REFERENCES public."Users"("Id") ON DELETE RESTRICT,
+	CONSTRAINT "FK_ChallengeRuns_Users_UserPK" FOREIGN KEY ("UserPK") REFERENCES public."Users"("Id") ON DELETE RESTRICT
+);
+CREATE INDEX "IX_ChallengeRuns_ChallengePK_Status_CalculatedScore_SubmittedD~" ON public."ChallengeRuns" ("ChallengePK","Status","CalculatedScore","SubmittedDate");
+CREATE UNIQUE INDEX "IX_ChallengeRuns_ChallengePK_UserPK_RunSequence" ON public."ChallengeRuns" ("ChallengePK","UserPK","RunSequence");
+CREATE UNIQUE INDEX "IX_ChallengeRuns_Code" ON public."ChallengeRuns" ("Code");
+CREATE INDEX "IX_ChallengeRuns_CreatedBy" ON public."ChallengeRuns" ("CreatedBy");
+CREATE INDEX "IX_ChallengeRuns_UpdatedBy" ON public."ChallengeRuns" ("UpdatedBy");
+CREATE INDEX "IX_ChallengeRuns_UserPK" ON public."ChallengeRuns" ("UserPK");
+
+-- Drop table
+
+-- DROP TABLE public."ChaosEventInstances";
+
+CREATE TABLE public."ChaosEventInstances" (
+	"PK" uuid NOT NULL DEFAULT gen_random_uuid(),
+	"Code" varchar(40) NOT NULL,
+	"CreatedDate" timestamptz NOT NULL DEFAULT CURRENT_TIMESTAMP,
+	"CreatedBy" uuid NULL,
+	"UpdatedDate" timestamptz NOT NULL DEFAULT CURRENT_TIMESTAMP,
+	"UpdatedBy" uuid NULL,
+	"Status" varchar(24) NOT NULL,
+	"SessionPK" uuid NOT NULL,
+	"DefinitionPK" uuid NOT NULL,
+	"EventSequence" int4 NOT NULL,
+	"TriggeredDate" timestamptz NOT NULL,
+	"RespondByDate" timestamptz NULL,
+	"ResolvedDate" timestamptz NULL,
+	"ResolvedByUserPK" uuid NULL,
+	"ActionCode" varchar(64) NULL,
+	"ResultCode" varchar(32) NULL,
+	"EffectSnapshot" jsonb NOT NULL,
+	"SourceType" varchar(32) NOT NULL,
+	"SourceCode" varchar(40) NULL,
+	CONSTRAINT "CK_ChaosEventInstances_Status" CHECK (null),
+	CONSTRAINT "PK_ChaosEventInstances" PRIMARY KEY ("PK"),
+	CONSTRAINT "FK_ChaosEventInstances_ChaosEventDefinitions_DefinitionPK" FOREIGN KEY ("DefinitionPK") REFERENCES public."ChaosEventDefinitions"("PK") ON DELETE RESTRICT,
+	CONSTRAINT "FK_ChaosEventInstances_GameSessions_SessionPK" FOREIGN KEY ("SessionPK") REFERENCES public."GameSessions"("PK") ON DELETE RESTRICT,
+	CONSTRAINT "FK_ChaosEventInstances_Users_CreatedBy" FOREIGN KEY ("CreatedBy") REFERENCES public."Users"("Id") ON DELETE RESTRICT,
+	CONSTRAINT "FK_ChaosEventInstances_Users_ResolvedByUserPK" FOREIGN KEY ("ResolvedByUserPK") REFERENCES public."Users"("Id") ON DELETE RESTRICT,
+	CONSTRAINT "FK_ChaosEventInstances_Users_UpdatedBy" FOREIGN KEY ("UpdatedBy") REFERENCES public."Users"("Id") ON DELETE RESTRICT
+);
+CREATE UNIQUE INDEX "IX_ChaosEventInstances_Code" ON public."ChaosEventInstances" ("Code");
+CREATE INDEX "IX_ChaosEventInstances_CreatedBy" ON public."ChaosEventInstances" ("CreatedBy");
+CREATE INDEX "IX_ChaosEventInstances_DefinitionPK" ON public."ChaosEventInstances" ("DefinitionPK");
+CREATE INDEX "IX_ChaosEventInstances_ResolvedByUserPK" ON public."ChaosEventInstances" ("ResolvedByUserPK");
+CREATE UNIQUE INDEX "IX_ChaosEventInstances_SessionPK_EventSequence" ON public."ChaosEventInstances" ("SessionPK","EventSequence");
+CREATE INDEX "IX_ChaosEventInstances_UpdatedBy" ON public."ChaosEventInstances" ("UpdatedBy");
+
+-- Drop table
+
+-- DROP TABLE public."OrderResults";
+
+CREATE TABLE public."OrderResults" (
+	"PK" uuid NOT NULL DEFAULT gen_random_uuid(),
+	"Code" varchar(40) NOT NULL,
+	"CreatedDate" timestamptz NOT NULL DEFAULT CURRENT_TIMESTAMP,
+	"CreatedBy" uuid NULL,
+	"UpdatedDate" timestamptz NOT NULL DEFAULT CURRENT_TIMESTAMP,
+	"UpdatedBy" uuid NULL,
+	"Status" varchar(24) NOT NULL,
+	"OrderPK" uuid NOT NULL,
+	"PreparedTaste" jsonb NOT NULL,
+	"BasePrice" numeric(12,2) NOT NULL,
+	"AccuracyBonus" numeric(12,2) NOT NULL,
+	"DeviationPenalty" numeric(12,2) NOT NULL,
+	"PaymentMultiplier" numeric(8,4) NOT NULL,
+	"DeliveryMultiplier" numeric(8,4) NOT NULL,
+	"FinalRevenue" numeric(12,2) NOT NULL,
+	"SatisfactionScore" numeric(5,2) NOT NULL,
+	"EarnedStars" int4 NOT NULL,
+	"CalculationVersion" varchar(64) NOT NULL,
+	CONSTRAINT "CK_OrderResults_Status" CHECK (null),
+	CONSTRAINT "PK_OrderResults" PRIMARY KEY ("PK"),
+	CONSTRAINT "FK_OrderResults_Orders_OrderPK" FOREIGN KEY ("OrderPK") REFERENCES public."Orders"("PK") ON DELETE RESTRICT,
+	CONSTRAINT "FK_OrderResults_Users_CreatedBy" FOREIGN KEY ("CreatedBy") REFERENCES public."Users"("Id") ON DELETE RESTRICT,
+	CONSTRAINT "FK_OrderResults_Users_UpdatedBy" FOREIGN KEY ("UpdatedBy") REFERENCES public."Users"("Id") ON DELETE RESTRICT
+);
+CREATE UNIQUE INDEX "IX_OrderResults_Code" ON public."OrderResults" ("Code");
+CREATE INDEX "IX_OrderResults_CreatedBy" ON public."OrderResults" ("CreatedBy");
+CREATE UNIQUE INDEX "IX_OrderResults_OrderPK" ON public."OrderResults" ("OrderPK");
+CREATE INDEX "IX_OrderResults_UpdatedBy" ON public."OrderResults" ("UpdatedBy");
