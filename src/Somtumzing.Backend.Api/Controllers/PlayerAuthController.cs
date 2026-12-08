@@ -544,6 +544,9 @@ public sealed class PlayerAuthController(
 
             await database.SaveChangesAsync(cancellationToken);
 
+            // 🔔 Add default welcome notifications for new member
+            await AddDefaultNotificationsAsync(user.Id, new[] { "NOTIF_WELCOME", "NOTIF_TIP" }, cancellationToken);
+
             await auditLogWriter.WriteAsync(
                 "PlayerRegister",
                 "Information",
@@ -802,26 +805,33 @@ public sealed class PlayerAuthController(
                 });
             }
 
-            // อัปเดต UserName เฉพาะเมื่อ Email เปลี่ยนจริง และตรวจสอบ UserName uniqueness
-            if (!string.Equals(user.Email, trimmedEmail, StringComparison.OrdinalIgnoreCase))
-            {
-                var userNameTaken = await database.Users.AnyAsync(u => u.Id != userId && u.UserName == trimmedEmail, cancellationToken);
-                if (userNameTaken)
+                // อัปเดต UserName เฉพาะเมื่อ Email เปลี่ยนจริง และตรวจสอบ UserName uniqueness
+                if (!string.Equals(user.Email, trimmedEmail, StringComparison.OrdinalIgnoreCase))
                 {
-                    return Conflict(new ProblemDetails
+                    var userNameTaken = await database.Users.AnyAsync(u => u.Id != userId && u.UserName == trimmedEmail, cancellationToken);
+                    if (userNameTaken)
                     {
-                        Type = "https://tools.ietf.org/html/rfc7807",
-                        Title = "Conflict",
-                        Status = StatusCodes.Status409Conflict,
-                        Detail = "ชื่อผู้ใช้นี้ถูกใช้งานแล้ว"
-                    });
+                        return Conflict(new ProblemDetails
+                        {
+                            Type = "https://tools.ietf.org/html/rfc7807",
+                            Title = "Conflict",
+                            Status = StatusCodes.Status409Conflict,
+                            Detail = "ชื่อผู้ใช้นี้ถูกใช้งานแล้ว"
+                        });
+                    }
+                    var wasNotMember = !user.IsMember;
+                    logger.LogInformation("Updating user {UserId}: setting Email={Email}, UserName={UserName} (was {OldUserName})", userId, trimmedEmail, trimmedEmail, user.UserName);
+                    user.Email = trimmedEmail;
+                    user.UserName = trimmedEmail;
+                    user.IsMember = true;
+                    changed = true;
+                    
+                    // 🔔 Add member notifications when email is first bound
+                    if (wasNotMember)
+                    {
+                        await AddDefaultNotificationsAsync(user.Id, new[] { "NOTIF_REWARD", "NOTIF_EVENT", "NOTIF_UPGRADE" }, cancellationToken);
+                    }
                 }
-                logger.LogInformation("Updating user {UserId}: setting Email={Email}, UserName={UserName} (was {OldUserName})", userId, trimmedEmail, trimmedEmail, user.UserName);
-                user.Email = trimmedEmail;
-                user.UserName = trimmedEmail;
-                user.IsMember = true;
-                changed = true;
-            }
             else
             {
                 logger.LogInformation("Email unchanged for user {UserId}, skipping UserName update", userId);
@@ -921,6 +931,55 @@ public sealed class PlayerAuthController(
             var errors = string.Join("; ", result.Errors.Select(error => error.Code));
             throw new InvalidOperationException($"Identity failed while {operation}: {errors}");
         }
+    }
+
+    /// <summary>
+    /// เพิ่มการแจ้งเตือนเริ่มต้นให้ผู้เล่น (หลีกเลี่ยงซ้ำซ้อนด้วย Code)
+    /// </summary>
+    private async Task AddDefaultNotificationsAsync(Guid playerId, string[] notificationCodes, CancellationToken cancellationToken)
+    {
+        var now = DateTimeOffset.UtcNow;
+        
+        foreach (var code in notificationCodes)
+        {
+            // ตรวจสอบว่ามี notification นี้อยู่แล้วหรือไม่
+            var exists = await database.Notifications
+                .AnyAsync(n => n.PlayerPK == playerId && n.Code == code, cancellationToken);
+            
+            if (exists) continue;
+
+            var (title, description, kind) = GetNotificationContent(code);
+            
+            var notification = new Notification
+            {
+                PK = Guid.NewGuid(),
+                Code = code,
+                Status = "ACTIVE",
+                PlayerPK = playerId,
+                Title = title,
+                Description = description,
+                Kind = kind,
+                Read = false,
+                CreatedDate = now,
+                UpdatedDate = now
+            };
+            database.Notifications.Add(notification);
+        }
+        
+        await database.SaveChangesAsync(cancellationToken);
+    }
+
+    private static (string Title, string Description, string Kind) GetNotificationContent(string code)
+    {
+        return code switch
+        {
+            "NOTIF_WELCOME" => ("ยินดีต้อนรับสู่ Somtumzing!", "ขอบคุณที่สมัครสมาชิก เริ่มต้นการผจญภัยทำส้มตำของคุณวันนี้เลย", "welcome"),
+            "NOTIF_TIP" => ("เคล็ดลับสำหรับมือใหม่", "ลองอัปเกรดครกทองเหลือง (Brass Mortar) เพื่อโขลกได้เร็วขึ้น!", "tip"),
+            "NOTIF_REWARD" => ("รางวัลพิเศษสำหรับสมาชิก", "ผูกอีเมลสำเร็จ! รับเหรียญและไดมอนด์ฟรีทุกวัน", "reward"),
+            "NOTIF_EVENT" => ("อีเวนต์พิเศษสำหรับสมาชิก", "เข้าร่วมอีเวนต์รายสัปดาห์เพื่อรับรางวัลใหญ่", "event"),
+            "NOTIF_UPGRADE" => ("แนะนำการอัปเกรด", "ลองอัปเกรด Turbo Wheels เพื่อเพิ่มความเร็วการโขลก", "upgrade"),
+            _ => ("การแจ้งเตือน", "มีข้อความใหม่สำหรับคุณ", "info")
+        };
     }
 
     public sealed record AuthSessionResponse(
