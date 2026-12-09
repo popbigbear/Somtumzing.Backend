@@ -38,6 +38,7 @@ public sealed class GameDbContext(DbContextOptions<GameDbContext> options)
     public DbSet<MatchSabotageEvent> MatchSabotageEvents => Set<MatchSabotageEvent>();
     public DbSet<PlayerSetting> PlayerSettings => Set<PlayerSetting>();
     // เพิ่ม DbSet สำหรับ Player Inventory
+    public DbSet<Ingredient> Ingredients => Set<Ingredient>();
     public DbSet<PlayerIngredient> PlayerIngredients => Set<PlayerIngredient>();
     public DbSet<PlayerCosmetic> PlayerCosmetics => Set<PlayerCosmetic>();
 
@@ -762,13 +763,25 @@ public sealed class GameDbContext(DbContextOptions<GameDbContext> options)
                 .OnDelete(DeleteBehavior.Restrict);
         });
 
+        // เพิ่มการกำหนดค่าตาราง Ingredients (Master Data)
+        ConfigureRecord<Ingredient>(builder, "Ingredients", "Ingredient", "1", "ACTIVE");
+        builder.Entity<Ingredient>(entity =>
+        {
+            entity.Property(row => row.ItemKey).HasMaxLength(64).IsRequired();
+            entity.HasIndex(row => row.ItemKey).IsUnique();
+            entity.Property(row => row.DisplayName).HasMaxLength(160).IsRequired();
+            entity.Property(row => row.ImageUrl).HasMaxLength(500);
+            entity.Property(row => row.Category).HasMaxLength(32);
+        });
+
         // เพิ่มการกำหนดค่าตาราง PlayerIngredients
         ConfigureRecord<PlayerIngredient>(builder, "PlayerIngredients", "PlayerIngredient", "4", "ACTIVE");
         builder.Entity<PlayerIngredient>(entity =>
         {
-            entity.Property(row => row.ItemKey).HasMaxLength(64).IsRequired();
-            entity.HasIndex(row => new { row.PlayerPK, row.ItemKey }).IsUnique();
+            entity.HasIndex(row => new { row.PlayerPK, row.IngredientPK }).IsUnique();
             entity.HasOne<ApplicationUser>().WithMany().HasForeignKey(row => row.PlayerPK)
+                .OnDelete(DeleteBehavior.Restrict);
+            entity.HasOne<Ingredient>().WithMany().HasForeignKey(row => row.IngredientPK)
                 .OnDelete(DeleteBehavior.Restrict);
         });
 

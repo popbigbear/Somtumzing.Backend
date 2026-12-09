@@ -30,41 +30,6 @@ public sealed class GameController(
     private const int EnergyRecoveryPerHour = 1;
     private static readonly TimeSpan EnergyRecoveryInterval = TimeSpan.FromHours(1);
 
-    // Ingredient consumption per serve (1 ส้มตำ = 1 serve)
-    private static readonly Dictionary<string, int> IngredientsPerServe = new(StringComparer.OrdinalIgnoreCase)
-    {
-        ["chili"] = 1,
-        ["lime"] = 1,
-        ["fish"] = 1,
-        ["sugar"] = 1,
-        ["fermented"] = 1
-    };
-
-    // Ingredient prices (coins per unit)
-    private static readonly Dictionary<string, int> IngredientPrices = new(StringComparer.OrdinalIgnoreCase)
-    {
-        ["chili"] = 5,
-        ["lime"] = 5,
-        ["fish"] = 10,
-        ["sugar"] = 5,
-        ["fermented"] = 8
-    };
-
-    // Max ingredient quantity per level (base + level bonus)
-    private static int GetMaxIngredientQuantity(int playerLevel, string itemKey)
-    {
-        var baseMax = itemKey switch
-        {
-            "chili" => 50,
-            "lime" => 50,
-            "fish" => 30,
-            "sugar" => 50,
-            "fermented" => 40,
-            _ => 30
-        };
-        return baseMax + (playerLevel - 1) * 10; // +10 per level
-    }
-
     // Helper: Sync wallet balance with user coins
     private async Task SyncWalletBalanceAsync(Guid userId, decimal oldCoins, decimal newCoins, CancellationToken cancellationToken)
     {
@@ -899,39 +864,63 @@ public sealed class GameController(
         var consumedIngredients = new Dictionary<string, int>();
         if (request.TotalServed > 0)
         {
+            // Load master ingredients with consumption rate
+            var masterIngredients = await database.Ingredients
+                .AsNoTracking()
+                .Where(i => i.Status == "ACTIVE")
+                .ToListAsync(cancellationToken);
+
             var playerIngredients = await database.PlayerIngredients
+                .Include(pi => pi.Ingredient)
                 .Where(i => i.PlayerPK == userId)
                 .ToListAsync(cancellationToken);
 
-            var ingredientDict = playerIngredients.ToDictionary(i => i.ItemKey, i => i.Quantity, StringComparer.OrdinalIgnoreCase);
+            var playerIngredientDict = playerIngredients.ToDictionary(i => i.IngredientPK, i => i);
 
             // Check if enough ingredients
-            foreach (var (itemKey, perServe) in IngredientsPerServe)
+            foreach (var master in masterIngredients)
             {
+                var perServe = master.BaseMaxQuantity > 0 ? 1 : 0; // Default 1 per serve for basic ingredients
                 var needed = perServe * request.TotalServed;
-                var available = ingredientDict.GetValueOrDefault(itemKey, 0);
-                if (available < needed)
+                
+                if (playerIngredientDict.TryGetValue(master.PK, out var playerIng))
                 {
+                    var available = playerIng.Quantity;
+                    if (available < needed)
+                    {
+                        return Conflict(new ProblemDetails
+                        {
+                            Type = "https://tools.ietf.org/html/rfc7807",
+                            Title = "Insufficient Ingredients",
+                            Status = StatusCodes.Status409Conflict,
+                            Detail = $"วัตถุดิบ {master.DisplayName} ไม่พอ (ต้องการ {needed} มี {available})"
+                        });
+                    }
+                }
+                else
+                {
+                    // Player doesn't have this ingredient
                     return Conflict(new ProblemDetails
                     {
                         Type = "https://tools.ietf.org/html/rfc7807",
                         Title = "Insufficient Ingredients",
                         Status = StatusCodes.Status409Conflict,
-                        Detail = $"วัตถุดิบ {itemKey} ไม่พอ (ต้องการ {needed} มี {available})"
+                        Detail = $"ไม่มีวัตถุดิบ {master.DisplayName} ในคลัง"
                     });
                 }
             }
 
             // Deduct ingredients
-            foreach (var (itemKey, perServe) in IngredientsPerServe)
+            foreach (var master in masterIngredients)
             {
+                var perServe = master.BaseMaxQuantity > 0 ? 1 : 0;
                 var needed = perServe * request.TotalServed;
-                var ingredient = playerIngredients.FirstOrDefault(i => i.ItemKey.Equals(itemKey, StringComparison.OrdinalIgnoreCase));
-                if (ingredient != null)
+                
+                if (playerIngredientDict.TryGetValue(master.PK, out var playerIng))
                 {
-                    ingredient.Quantity -= needed;
-                    ingredient.UpdatedDate = DateTimeOffset.UtcNow;
-                    consumedIngredients[itemKey] = needed;
+                    playerIng.Quantity -= needed;
+                    playerIng.UpdatedDate = DateTimeOffset.UtcNow;
+                    consumedIngredients[master.ItemKey] = needed;
                 }
             }
         }
@@ -1274,28 +1263,39 @@ public sealed class GameController(
             await RecoverEnergyAsync(user, cancellationToken);
             await database.SaveChangesAsync(cancellationToken);
 
-            // 1. ดึงข้อมูลส่วนผสม (Ingredients) จาก Database ของผู้เล่น
+            // 1. ดึง Master Ingredients
+            var masterIngredients = await database.Ingredients
+                .AsNoTracking()
+                .Where(i => i.Status == "ACTIVE")
+                .OrderBy(i => i.SortOrder)
+                .ToListAsync(cancellationToken);
+
+            // 2. ดึงข้อมูล PlayerIngredients พร้อม navigation
             var playerIngredients = await database.PlayerIngredients
+                .Include(pi => pi.Ingredient)
                 .Where(i => i.PlayerPK == userId.Value)
                 .ToListAsync(cancellationToken);
 
-            // หากยังไม่มีข้อมูลเริ่มต้น ให้สร้างชุดเริ่มต้นให้
+            // หากยังไม่มีข้อมูลเริ่มต้น ให้สร้างชุดเริ่มต้นให้ (จาก master data)
             if (playerIngredients.Count == 0)
             {
-                var defaultIngredients = new List<PlayerIngredient>
+                var defaultIngredients = masterIngredients.Select(m => new PlayerIngredient
                 {
-                    new() { PK = Guid.NewGuid(), PlayerPK = userId.Value, ItemKey = "chili", Quantity = 5 },
-                    new() { PK = Guid.NewGuid(), PlayerPK = userId.Value, ItemKey = "lime", Quantity = 5 },
-                    new() { PK = Guid.NewGuid(), PlayerPK = userId.Value, ItemKey = "fish", Quantity = 3 },
-                    new() { PK = Guid.NewGuid(), PlayerPK = userId.Value, ItemKey = "sugar", Quantity = 5 },
-                    new() { PK = Guid.NewGuid(), PlayerPK = userId.Value, ItemKey = "fermented", Quantity = 4 }
-                };
+                    PK = Guid.NewGuid(),
+                    PlayerPK = userId.Value,
+                    IngredientPK = m.PK,
+                    Quantity = m.BaseMaxQuantity > 0 ? 5 : 0,
+                    Status = "ACTIVE",
+                    CreatedDate = DateTimeOffset.UtcNow,
+                    UpdatedDate = DateTimeOffset.UtcNow
+                }).ToList();
+                
                 database.PlayerIngredients.AddRange(defaultIngredients);
                 await database.SaveChangesAsync(cancellationToken);
                 playerIngredients = defaultIngredients;
             }
 
-            // 2. ดึงข้อมูลคอสเมติกส์ (Cosmetics) จาก Database ของผู้เล่น
+            // 3. ดึงข้อมูลคอสเมติกส์ (Cosmetics) จาก Database ของผู้เล่น
             var playerCosmetics = await database.PlayerCosmetics
                 .Where(c => c.PlayerPK == userId.Value)
                 .ToListAsync(cancellationToken);
@@ -1312,7 +1312,22 @@ public sealed class GameController(
                 playerCosmetics = defaultCosmetics;
             }
 
-            var ingredientsDict = playerIngredients.ToDictionary(i => i.ItemKey, i => i.Quantity);
+            var playerIngredientDict = playerIngredients
+                .Where(pi => pi.Ingredient != null)
+                .ToDictionary(pi => pi.Ingredient!.ItemKey, pi => pi.Quantity);
+
+            var ingredientsWithMeta = masterIngredients.Select(m => new IngredientDetail(
+                ItemKey: m.ItemKey,
+                DisplayName: m.DisplayName,
+                Description: m.Description,
+                ImageUrl: m.ImageUrl,
+                Category: m.Category,
+                PricePerUnit: m.PricePerUnit,
+                MaxQuantity: m.BaseMaxQuantity + (user.Level - 1) * m.MaxQuantityPerLevel,
+                CurrentQuantity: playerIngredientDict.GetValueOrDefault(m.ItemKey, 0),
+                SortOrder: m.SortOrder
+            )).ToList();
+
             var cosmeticsList = playerCosmetics.Select(c => new CosmeticItem(
                 c.CosmeticKey, 
                 c.DisplayName, 
@@ -1323,7 +1338,7 @@ public sealed class GameController(
                 Energy: user.Energy,
                 MaxEnergy: MaxEnergy,
                 Diamonds: user.Diamonds,
-                Ingredients: ingredientsDict,
+                Ingredients: ingredientsWithMeta,
                 Cosmetics: cosmeticsList);
 
             logger.LogInformation(InventoryFetchedEvent, "Inventory fetched successfully from DB for player {PlayerId}", userId);
@@ -1376,14 +1391,33 @@ public sealed class GameController(
                 });
             }
 
+            // Load master ingredients for validation
+            var masterIngredients = await database.Ingredients
+                .AsNoTracking()
+                .Where(i => i.Status == "ACTIVE")
+                .ToListAsync(cancellationToken);
+
+            var masterIngredientDict = masterIngredients.ToDictionary(i => i.ItemKey, i => i, StringComparer.OrdinalIgnoreCase);
+
             var playerIngredients = await database.PlayerIngredients
                 .Where(i => i.PlayerPK == userId.Value)
                 .ToListAsync(cancellationToken);
 
-            var ingredientDict = playerIngredients.ToDictionary(i => i.ItemKey, i => i, StringComparer.OrdinalIgnoreCase);
+            var playerIngredientDict = playerIngredients.ToDictionary(i => i.IngredientPK, i => i);
 
             foreach (var (itemKey, quantity) in request.Ingredients)
             {
+                if (!masterIngredientDict.TryGetValue(itemKey, out var master))
+                {
+                    return ValidationProblem(new ValidationProblemDetails
+                    {
+                        Type = "https://tools.ietf.org/html/rfc7807",
+                        Title = "Bad Request",
+                        Status = StatusCodes.Status400BadRequest,
+                        Detail = $"Ingredient '{itemKey}' ไม่มีในระบบ"
+                    });
+                }
+
                 if (quantity < 0)
                 {
                     return ValidationProblem(new ValidationProblemDetails
@@ -1391,11 +1425,23 @@ public sealed class GameController(
                         Type = "https://tools.ietf.org/html/rfc7807",
                         Title = "Bad Request",
                         Status = StatusCodes.Status400BadRequest,
-                        Detail = $"จำนวน {itemKey} ต้องไม่ติดลบ"
+                        Detail = $"จำนวน {master.DisplayName} ต้องไม่ติดลบ"
                     });
                 }
 
-                if (ingredientDict.TryGetValue(itemKey, out var existing))
+                var maxQty = master.BaseMaxQuantity + (user.Level - 1) * master.MaxQuantityPerLevel;
+                if (quantity > maxQty)
+                {
+                    return ValidationProblem(new ValidationProblemDetails
+                    {
+                        Type = "https://tools.ietf.org/html/rfc7807",
+                        Title = "Bad Request",
+                        Status = StatusCodes.Status400BadRequest,
+                        Detail = $"{master.DisplayName} เกินจำนวนสูงสุด {maxQty} สำหรับ Level {user.Level}"
+                    });
+                }
+
+                if (playerIngredientDict.TryGetValue(master.PK, out var existing))
                 {
                     existing.Quantity = quantity;
                     existing.UpdatedDate = DateTimeOffset.UtcNow;
@@ -1406,31 +1452,53 @@ public sealed class GameController(
                     {
                         PK = Guid.NewGuid(),
                         PlayerPK = userId.Value,
-                        ItemKey = itemKey,
+                        IngredientPK = master.PK,
                         Quantity = quantity,
                         Status = "ACTIVE",
                         CreatedDate = DateTimeOffset.UtcNow,
                         UpdatedDate = DateTimeOffset.UtcNow
                     };
                     database.PlayerIngredients.Add(newIngredient);
-                    ingredientDict[itemKey] = newIngredient;
+                    playerIngredientDict[master.PK] = newIngredient;
                 }
             }
 
             await database.SaveChangesAsync(cancellationToken);
 
-            // Reload for response
-            var updatedIngredients = await database.PlayerIngredients
+            // Reload master ingredients for response
+            var reloadedMasterIngredients = await database.Ingredients
+                .AsNoTracking()
+                .Where(i => i.Status == "ACTIVE")
+                .OrderBy(i => i.SortOrder)
+                .ToListAsync(cancellationToken);
+
+            // Reload player ingredients with navigation
+            var reloadedPlayerIngredients = await database.PlayerIngredients
+                .Include(pi => pi.Ingredient)
                 .Where(i => i.PlayerPK == userId.Value)
                 .ToListAsync(cancellationToken);
 
-            var ingredientsResponse = updatedIngredients.ToDictionary(i => i.ItemKey, i => i.Quantity);
+            var reloadedPlayerIngredientDict = reloadedPlayerIngredients
+                .Where(pi => pi.Ingredient != null)
+                .ToDictionary(pi => pi.Ingredient!.ItemKey, pi => pi.Quantity);
+
+            var ingredientsWithMeta = reloadedMasterIngredients.Select(m => new IngredientDetail(
+                ItemKey: m.ItemKey,
+                DisplayName: m.DisplayName,
+                Description: m.Description,
+                ImageUrl: m.ImageUrl,
+                Category: m.Category,
+                PricePerUnit: m.PricePerUnit,
+                MaxQuantity: m.BaseMaxQuantity + (user.Level - 1) * m.MaxQuantityPerLevel,
+                CurrentQuantity: reloadedPlayerIngredientDict.GetValueOrDefault(m.ItemKey, 0),
+                SortOrder: m.SortOrder
+            )).ToList();
 
             var response = new InventoryResponse(
                 Energy: user.Energy,
                 MaxEnergy: MaxEnergy,
                 Diamonds: user.Diamonds,
-                Ingredients: ingredientsResponse,
+                Ingredients: ingredientsWithMeta,
                 Cosmetics: (await database.PlayerCosmetics
                     .Where(c => c.PlayerPK == userId.Value)
                     .ToListAsync(cancellationToken))
@@ -1485,11 +1553,19 @@ public sealed class GameController(
                 });
             }
 
+            // Load master ingredients
+            var masterIngredients = await database.Ingredients
+                .AsNoTracking()
+                .Where(i => i.Status == "ACTIVE")
+                .ToListAsync(cancellationToken);
+
+            var masterIngredientDict = masterIngredients.ToDictionary(i => i.ItemKey, i => i, StringComparer.OrdinalIgnoreCase);
+
             var playerIngredients = await database.PlayerIngredients
                 .Where(i => i.PlayerPK == userId.Value)
                 .ToListAsync(cancellationToken);
 
-            var ingredientDict = playerIngredients.ToDictionary(i => i.ItemKey, i => i, StringComparer.OrdinalIgnoreCase);
+            var playerIngredientDict = playerIngredients.ToDictionary(i => i.IngredientPK, i => i);
 
             int totalCost = 0;
             var purchaseDetails = new List<BuyIngredientItem>();
@@ -1497,7 +1573,7 @@ public sealed class GameController(
             // Validate and calculate total cost
             foreach (var item in request.Items)
             {
-                if (!IngredientPrices.TryGetValue(item.ItemKey, out var pricePerUnit))
+                if (!masterIngredientDict.TryGetValue(item.ItemKey, out var master))
                 {
                     return ValidationProblem(new ValidationProblemDetails
                     {
@@ -1519,8 +1595,8 @@ public sealed class GameController(
                     });
                 }
 
-                var currentQty = ingredientDict.GetValueOrDefault(item.ItemKey)?.Quantity ?? 0;
-                var maxQty = GetMaxIngredientQuantity(user.Level, item.ItemKey);
+                var currentQty = playerIngredientDict.GetValueOrDefault(master.PK)?.Quantity ?? 0;
+                var maxQty = master.BaseMaxQuantity + (user.Level - 1) * master.MaxQuantityPerLevel;
                 var newQty = currentQty + item.Quantity;
 
                 if (newQty > maxQty)
@@ -1530,17 +1606,17 @@ public sealed class GameController(
                         Type = "https://tools.ietf.org/html/rfc7807",
                         Title = "Exceeds Maximum",
                         Status = StatusCodes.Status409Conflict,
-                        Detail = $"{item.ItemKey} เกินจำนวนสูงสุด (ปัจจุบัน {currentQty}, ซื้อ {item.Quantity}, สูงสุด {maxQty} สำหรับ Level {user.Level})"
+                        Detail = $"{master.DisplayName} เกินจำนวนสูงสุด (ปัจจุบัน {currentQty}, ซื้อ {item.Quantity}, สูงสุด {maxQty} สำหรับ Level {user.Level})"
                     });
                 }
 
-                var itemCost = pricePerUnit * item.Quantity;
+                var itemCost = master.PricePerUnit * item.Quantity;
                 totalCost += itemCost;
 
                 purchaseDetails.Add(new BuyIngredientItem(
-                    ItemKey: item.ItemKey,
+                    ItemKey: master.ItemKey,
                     Quantity: item.Quantity,
-                    PricePerUnit: pricePerUnit,
+                    PricePerUnit: master.PricePerUnit,
                     TotalPrice: itemCost,
                     PreviousQuantity: currentQty,
                     NewQuantity: newQty));
@@ -1565,7 +1641,8 @@ public sealed class GameController(
 
             foreach (var detail in purchaseDetails)
             {
-                if (ingredientDict.TryGetValue(detail.ItemKey, out var existing))
+                var master = masterIngredientDict[detail.ItemKey];
+                if (playerIngredientDict.TryGetValue(master.PK, out var existing))
                 {
                     existing.Quantity = detail.NewQuantity;
                     existing.UpdatedDate = DateTimeOffset.UtcNow;
@@ -1576,7 +1653,7 @@ public sealed class GameController(
                     {
                         PK = Guid.NewGuid(),
                         PlayerPK = userId.Value,
-                        ItemKey = detail.ItemKey,
+                        IngredientPK = master.PK,
                         Quantity = detail.NewQuantity,
                         Status = "ACTIVE",
                         CreatedDate = DateTimeOffset.UtcNow,
@@ -2509,11 +2586,22 @@ public sealed class GameController(
         int CoinsAwarded,
         int TotalCoins);
 
-     public sealed record InventoryResponse(
+    public sealed record IngredientDetail(
+        string ItemKey,
+        string DisplayName,
+        string Description,
+        string ImageUrl,
+        string Category,
+        int PricePerUnit,
+        int MaxQuantity,
+        int CurrentQuantity,
+        int SortOrder);
+
+    public sealed record InventoryResponse(
         int Energy,
         int MaxEnergy,
         int Diamonds,
-        Dictionary<string, int> Ingredients,
+        List<IngredientDetail> Ingredients,
         List<CosmeticItem> Cosmetics);
 
     public sealed record CosmeticItem(
