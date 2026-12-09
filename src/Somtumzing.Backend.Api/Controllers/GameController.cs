@@ -30,6 +30,41 @@ public sealed class GameController(
     private const int EnergyRecoveryPerHour = 1;
     private static readonly TimeSpan EnergyRecoveryInterval = TimeSpan.FromHours(1);
 
+    // Ingredient consumption per serve (1 ส้มตำ = 1 serve)
+    private static readonly Dictionary<string, int> IngredientsPerServe = new(StringComparer.OrdinalIgnoreCase)
+    {
+        ["chili"] = 1,
+        ["lime"] = 1,
+        ["fish"] = 1,
+        ["sugar"] = 1,
+        ["fermented"] = 1
+    };
+
+    // Ingredient prices (coins per unit)
+    private static readonly Dictionary<string, int> IngredientPrices = new(StringComparer.OrdinalIgnoreCase)
+    {
+        ["chili"] = 5,
+        ["lime"] = 5,
+        ["fish"] = 10,
+        ["sugar"] = 5,
+        ["fermented"] = 8
+    };
+
+    // Max ingredient quantity per level (base + level bonus)
+    private static int GetMaxIngredientQuantity(int playerLevel, string itemKey)
+    {
+        var baseMax = itemKey switch
+        {
+            "chili" => 50,
+            "lime" => 50,
+            "fish" => 30,
+            "sugar" => 50,
+            "fermented" => 40,
+            _ => 30
+        };
+        return baseMax + (playerLevel - 1) * 10; // +10 per level
+    }
+
     // Helper: Sync wallet balance with user coins
     private async Task SyncWalletBalanceAsync(Guid userId, decimal oldCoins, decimal newCoins, CancellationToken cancellationToken)
     {
@@ -860,16 +895,59 @@ public sealed class GameController(
             user.BestScore = request.Score;
         }
 
+        // 🍽️ Consume ingredients per serve
+        var consumedIngredients = new Dictionary<string, int>();
+        if (request.TotalServed > 0)
+        {
+            var playerIngredients = await database.PlayerIngredients
+                .Where(i => i.PlayerPK == userId)
+                .ToListAsync(cancellationToken);
+
+            var ingredientDict = playerIngredients.ToDictionary(i => i.ItemKey, i => i.Quantity, StringComparer.OrdinalIgnoreCase);
+
+            // Check if enough ingredients
+            foreach (var (itemKey, perServe) in IngredientsPerServe)
+            {
+                var needed = perServe * request.TotalServed;
+                var available = ingredientDict.GetValueOrDefault(itemKey, 0);
+                if (available < needed)
+                {
+                    return Conflict(new ProblemDetails
+                    {
+                        Type = "https://tools.ietf.org/html/rfc7807",
+                        Title = "Insufficient Ingredients",
+                        Status = StatusCodes.Status409Conflict,
+                        Detail = $"วัตถุดิบ {itemKey} ไม่พอ (ต้องการ {needed} มี {available})"
+                    });
+                }
+            }
+
+            // Deduct ingredients
+            foreach (var (itemKey, perServe) in IngredientsPerServe)
+            {
+                var needed = perServe * request.TotalServed;
+                var ingredient = playerIngredients.FirstOrDefault(i => i.ItemKey.Equals(itemKey, StringComparison.OrdinalIgnoreCase));
+                if (ingredient != null)
+                {
+                    ingredient.Quantity -= needed;
+                    ingredient.UpdatedDate = DateTimeOffset.UtcNow;
+                    consumedIngredients[itemKey] = needed;
+                }
+            }
+        }
+
         await database.SaveChangesAsync(cancellationToken);
 
-        logger.LogInformation(GameEvent, "Player {PlayerId} finished run {RunId} with score {Score}, earned {Coins} coins", userId, runId, request.Score, earnedCoins);
+        logger.LogInformation(GameEvent, "Player {PlayerId} finished run {RunId} with score {Score}, earned {Coins} coins, served {TotalServed}, consumed: {Consumed}", 
+            userId, runId, request.Score, earnedCoins, request.TotalServed, string.Join(", ", consumedIngredients.Select(kvp => $"{kvp.Key}:{kvp.Value}")));
 
         return Ok(new FinishRunResponse(
             RunId: runId,
             Score: request.Score,
             CoinsEarned: earnedCoins,
-            TotalCoins: user.Coins, // ส่งคืนยอดเหรียญจริงล่าสุดจากฐานข้อมูล
-            NewBestScore: isNewBest));
+            TotalCoins: user.Coins,
+            NewBestScore: isNewBest,
+            ConsumedIngredients: consumedIngredients));
     }
 
     // ==========================================
@@ -1265,6 +1343,273 @@ public sealed class GameController(
             });
         }
         }
+
+    // ==========================================
+    // PATCH /api/v1/ingredients (ปรับปรุงจำนวน ingredient โดยตรง - Admin/Internal)
+    // ==========================================
+    [HttpPatch("ingredients")]
+    [ProducesResponseType(typeof(InventoryResponse), StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType(StatusCodes.Status403Forbidden)]
+    [ProducesResponseType(StatusCodes.Status400BadRequest)]
+    public async Task<ActionResult<InventoryResponse>> UpdateIngredients(
+        [FromBody] UpdateIngredientsRequest request,
+        CancellationToken cancellationToken)
+    {
+        try
+        {
+            var userId = GetCurrentUserId();
+            if (userId == null) return UnauthorizedProblem();
+
+            var user = await database.Users.SingleOrDefaultAsync(u => u.Id == userId.Value, cancellationToken);
+            if (user is null) return UnauthorizedProblem();
+            if (user.IsSuspended) return ForbiddenProblem();
+
+            if (request.Ingredients == null || request.Ingredients.Count == 0)
+            {
+                return ValidationProblem(new ValidationProblemDetails
+                {
+                    Type = "https://tools.ietf.org/html/rfc7807",
+                    Title = "Bad Request",
+                    Status = StatusCodes.Status400BadRequest,
+                    Detail = "ต้องระบุ ingredient อย่างน้อย 1 รายการ"
+                });
+            }
+
+            var playerIngredients = await database.PlayerIngredients
+                .Where(i => i.PlayerPK == userId.Value)
+                .ToListAsync(cancellationToken);
+
+            var ingredientDict = playerIngredients.ToDictionary(i => i.ItemKey, i => i, StringComparer.OrdinalIgnoreCase);
+
+            foreach (var (itemKey, quantity) in request.Ingredients)
+            {
+                if (quantity < 0)
+                {
+                    return ValidationProblem(new ValidationProblemDetails
+                    {
+                        Type = "https://tools.ietf.org/html/rfc7807",
+                        Title = "Bad Request",
+                        Status = StatusCodes.Status400BadRequest,
+                        Detail = $"จำนวน {itemKey} ต้องไม่ติดลบ"
+                    });
+                }
+
+                if (ingredientDict.TryGetValue(itemKey, out var existing))
+                {
+                    existing.Quantity = quantity;
+                    existing.UpdatedDate = DateTimeOffset.UtcNow;
+                }
+                else
+                {
+                    var newIngredient = new PlayerIngredient
+                    {
+                        PK = Guid.NewGuid(),
+                        PlayerPK = userId.Value,
+                        ItemKey = itemKey,
+                        Quantity = quantity,
+                        Status = "ACTIVE",
+                        CreatedDate = DateTimeOffset.UtcNow,
+                        UpdatedDate = DateTimeOffset.UtcNow
+                    };
+                    database.PlayerIngredients.Add(newIngredient);
+                    ingredientDict[itemKey] = newIngredient;
+                }
+            }
+
+            await database.SaveChangesAsync(cancellationToken);
+
+            // Reload for response
+            var updatedIngredients = await database.PlayerIngredients
+                .Where(i => i.PlayerPK == userId.Value)
+                .ToListAsync(cancellationToken);
+
+            var ingredientsResponse = updatedIngredients.ToDictionary(i => i.ItemKey, i => i.Quantity);
+
+            var response = new InventoryResponse(
+                Energy: user.Energy,
+                MaxEnergy: MaxEnergy,
+                Diamonds: user.Diamonds,
+                Ingredients: ingredientsResponse,
+                Cosmetics: (await database.PlayerCosmetics
+                    .Where(c => c.PlayerPK == userId.Value)
+                    .ToListAsync(cancellationToken))
+                    .Select(c => new CosmeticItem(c.CosmeticKey, c.DisplayName, c.Unlocked, c.ImageUrl ?? "/assets/images/cosmetics/default.png"))
+                    .ToList());
+
+            return Ok(response);
+        }
+        catch (Exception ex)
+        {
+            logger.LogError(ex, "Error updating ingredients for player {PlayerId}", GetCurrentUserId());
+            return StatusCode(StatusCodes.Status500InternalServerError, new ProblemDetails
+            {
+                Type = "https://tools.ietf.org/html/rfc7807",
+                Title = "Backend Error",
+                Status = StatusCodes.Status500InternalServerError,
+                Detail = "An unexpected error occurred while updating ingredients."
+            });
+        }
+    }
+
+    // ==========================================
+    // POST /api/v1/ingredients/buy (ซื้อ ingredient ด้วย coins)
+    // ==========================================
+    [HttpPost("ingredients/buy")]
+    [ProducesResponseType(typeof(BuyIngredientsResponse), StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType(StatusCodes.Status403Forbidden)]
+    [ProducesResponseType(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(StatusCodes.Status409Conflict)]
+    public async Task<ActionResult<BuyIngredientsResponse>> BuyIngredients(
+        [FromBody] BuyIngredientsRequest request,
+        CancellationToken cancellationToken)
+    {
+        try
+        {
+            var userId = GetCurrentUserId();
+            if (userId == null) return UnauthorizedProblem();
+
+            var user = await database.Users.SingleOrDefaultAsync(u => u.Id == userId.Value, cancellationToken);
+            if (user is null) return UnauthorizedProblem();
+            if (user.IsSuspended) return ForbiddenProblem();
+
+            if (request.Items == null || request.Items.Count == 0)
+            {
+                return ValidationProblem(new ValidationProblemDetails
+                {
+                    Type = "https://tools.ietf.org/html/rfc7807",
+                    Title = "Bad Request",
+                    Status = StatusCodes.Status400BadRequest,
+                    Detail = "ต้องระบุรายการซื้ออย่างน้อย 1 รายการ"
+                });
+            }
+
+            var playerIngredients = await database.PlayerIngredients
+                .Where(i => i.PlayerPK == userId.Value)
+                .ToListAsync(cancellationToken);
+
+            var ingredientDict = playerIngredients.ToDictionary(i => i.ItemKey, i => i, StringComparer.OrdinalIgnoreCase);
+
+            int totalCost = 0;
+            var purchaseDetails = new List<BuyIngredientItem>();
+
+            // Validate and calculate total cost
+            foreach (var item in request.Items)
+            {
+                if (!IngredientPrices.TryGetValue(item.ItemKey, out var pricePerUnit))
+                {
+                    return ValidationProblem(new ValidationProblemDetails
+                    {
+                        Type = "https://tools.ietf.org/html/rfc7807",
+                        Title = "Bad Request",
+                        Status = StatusCodes.Status400BadRequest,
+                        Detail = $"Ingredient '{item.ItemKey}' ไม่มีในระบบ"
+                    });
+                }
+
+                if (item.Quantity <= 0)
+                {
+                    return ValidationProblem(new ValidationProblemDetails
+                    {
+                        Type = "https://tools.ietf.org/html/rfc7807",
+                        Title = "Bad Request",
+                        Status = StatusCodes.Status400BadRequest,
+                        Detail = $"จำนวน {item.ItemKey} ต้องมากกว่า 0"
+                    });
+                }
+
+                var currentQty = ingredientDict.GetValueOrDefault(item.ItemKey)?.Quantity ?? 0;
+                var maxQty = GetMaxIngredientQuantity(user.Level, item.ItemKey);
+                var newQty = currentQty + item.Quantity;
+
+                if (newQty > maxQty)
+                {
+                    return Conflict(new ProblemDetails
+                    {
+                        Type = "https://tools.ietf.org/html/rfc7807",
+                        Title = "Exceeds Maximum",
+                        Status = StatusCodes.Status409Conflict,
+                        Detail = $"{item.ItemKey} เกินจำนวนสูงสุด (ปัจจุบัน {currentQty}, ซื้อ {item.Quantity}, สูงสุด {maxQty} สำหรับ Level {user.Level})"
+                    });
+                }
+
+                var itemCost = pricePerUnit * item.Quantity;
+                totalCost += itemCost;
+
+                purchaseDetails.Add(new BuyIngredientItem(
+                    ItemKey: item.ItemKey,
+                    Quantity: item.Quantity,
+                    PricePerUnit: pricePerUnit,
+                    TotalPrice: itemCost,
+                    PreviousQuantity: currentQty,
+                    NewQuantity: newQty));
+            }
+
+            // Check if player has enough coins
+            if (user.Coins < totalCost)
+            {
+                return Conflict(new ProblemDetails
+                {
+                    Type = "https://tools.ietf.org/html/rfc7807",
+                    Title = "Insufficient Coins",
+                    Status = StatusCodes.Status409Conflict,
+                    Detail = $"เหรียญไม่พอ (ต้องการ {totalCost} มี {user.Coins})"
+                });
+            }
+
+            // Deduct coins and add ingredients
+            var oldCoins = user.Coins;
+            user.Coins -= totalCost;
+            await SyncWalletBalanceAsync(user.Id, oldCoins, user.Coins, cancellationToken);
+
+            foreach (var detail in purchaseDetails)
+            {
+                if (ingredientDict.TryGetValue(detail.ItemKey, out var existing))
+                {
+                    existing.Quantity = detail.NewQuantity;
+                    existing.UpdatedDate = DateTimeOffset.UtcNow;
+                }
+                else
+                {
+                    var newIngredient = new PlayerIngredient
+                    {
+                        PK = Guid.NewGuid(),
+                        PlayerPK = userId.Value,
+                        ItemKey = detail.ItemKey,
+                        Quantity = detail.NewQuantity,
+                        Status = "ACTIVE",
+                        CreatedDate = DateTimeOffset.UtcNow,
+                        UpdatedDate = DateTimeOffset.UtcNow
+                    };
+                    database.PlayerIngredients.Add(newIngredient);
+                }
+            }
+
+            await database.SaveChangesAsync(cancellationToken);
+
+            var response = new BuyIngredientsResponse(
+                TotalCost: totalCost,
+                RemainingCoins: user.Coins,
+                Items: purchaseDetails);
+
+            logger.LogInformation(GameEvent, "Player {PlayerId} bought ingredients for {Cost} coins: {Details}", 
+                userId, totalCost, string.Join(", ", purchaseDetails.Select(d => $"{d.ItemKey}x{d.Quantity}")));
+
+            return Ok(response);
+        }
+        catch (Exception ex)
+        {
+            logger.LogError(ex, "Error buying ingredients for player {PlayerId}", GetCurrentUserId());
+            return StatusCode(StatusCodes.Status500InternalServerError, new ProblemDetails
+            {
+                Type = "https://tools.ietf.org/html/rfc7807",
+                Title = "Backend Error",
+                Status = StatusCodes.Status500InternalServerError,
+                Detail = "An unexpected error occurred while buying ingredients."
+            });
+        }
+    }
 
     // ==========================================
     // GET /api/v1/modifiers (ความป่วน/การ์ดซาบอตาจที่ใช้ได้)
@@ -2191,7 +2536,13 @@ public sealed class GameController(
     // Records สำหรับ Request/Response
     public sealed record RunResponse(string RunId, string Status, string StartedAt);
     public sealed record FinishRunRequest([Range(0, int.MaxValue)] int Score, int TotalServed);
-    public sealed record FinishRunResponse(string RunId, int Score, int CoinsEarned, int TotalCoins, bool NewBestScore);
+    public sealed record FinishRunResponse(
+        string RunId, 
+        int Score, 
+        int CoinsEarned, 
+        int TotalCoins, 
+        bool NewBestScore,
+        Dictionary<string, int>? ConsumedIngredients = null);
     public sealed record LeaderboardItem(int Rank, string PlayerId, string DisplayName, int BestScore, string AvatarUrl);
     public sealed record LeaderboardResponse(List<LeaderboardItem> Leaders, LeaderboardItem Me);
     public sealed record PurchaseResponse(string UpgradeId, int NewLevel, int RemainingCoins);
@@ -2300,4 +2651,17 @@ public sealed class GameController(
         [RegularExpression("^(diamonds|coins)$", ErrorMessage = "Currency must be 'diamonds' or 'coins'.")]
         string Currency);
     public sealed record EnergyRefillResponse(int Energy, int Diamonds, int Coins);
+
+    // DTO Records สำหรับ Ingredients
+    public sealed record UpdateIngredientsRequest(Dictionary<string, int> Ingredients);
+    public sealed record BuyIngredientsRequest(List<BuyIngredientRequestItem> Items);
+    public sealed record BuyIngredientRequestItem(string ItemKey, int Quantity);
+    public sealed record BuyIngredientsResponse(int TotalCost, int RemainingCoins, List<BuyIngredientItem> Items);
+    public sealed record BuyIngredientItem(
+        string ItemKey,
+        int Quantity,
+        int PricePerUnit,
+        int TotalPrice,
+        int PreviousQuantity,
+        int NewQuantity);
 }
