@@ -1060,7 +1060,8 @@ public sealed class PlayerAuthController(
         string Email,
         [Required]
         [RegularExpression(@"^\d{4,6}$", ErrorMessage = "PIN must be 4-6 digits.")]
-        string Pin);
+        string Pin,
+        string? DeviceId = null);
 
     public sealed record MemberAuthResponse(
         string Token,
