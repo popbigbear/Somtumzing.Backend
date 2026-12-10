@@ -779,9 +779,14 @@ public sealed class GameDbContext(DbContextOptions<GameDbContext> options)
         builder.Entity<PlayerIngredient>(entity =>
         {
             entity.HasIndex(row => new { row.PlayerPK, row.IngredientPK }).IsUnique();
-            entity.HasOne<ApplicationUser>().WithMany().HasForeignKey(row => row.PlayerPK)
+            entity.HasOne<ApplicationUser>()
+                .WithMany()
+                .HasForeignKey(row => row.PlayerPK)
                 .OnDelete(DeleteBehavior.Restrict);
-            entity.HasOne<Ingredient>().WithMany().HasForeignKey(row => row.IngredientPK)
+            entity.HasOne(row => row.Ingredient)
+                .WithMany()
+                .HasForeignKey(row => row.IngredientPK)
+                .HasPrincipalKey(i => i.PK)
                 .OnDelete(DeleteBehavior.Restrict);
         });
 
