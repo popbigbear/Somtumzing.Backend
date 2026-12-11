@@ -1149,6 +1149,7 @@ public sealed class GameController(
             var response = new ProfileResponse(
                 Id: $"p_{user.Id:N}".Substring(0, 12),
                 DisplayName: user.DisplayName ?? user.UserName ?? $"ร้านใหม่ #{user.Id.ToString("N").Substring(0, 4).ToUpper()}",
+                Email: user.Email,
                 Level: user.Level,
                 Coins: user.Coins,
                 Diamonds: user.Diamonds,
@@ -1357,7 +1358,58 @@ public sealed class GameController(
                 Instance = HttpContext.Request.Path
             });
         }
+    }
+
+    // ==========================================
+    // GET /api/v1/ingredients/master (Master Ingredient List - ราคา, รายละเอียดทั้งหมด)
+    // ==========================================
+    [HttpGet("ingredients/master")]
+    [ProducesResponseType(typeof(MasterIngredientsResponse), StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType(StatusCodes.Status403Forbidden)]
+    public async Task<ActionResult<MasterIngredientsResponse>> GetMasterIngredients(CancellationToken cancellationToken)
+    {
+        try
+        {
+            var userId = GetCurrentUserId();
+            if (userId == null) return UnauthorizedProblem();
+
+            var user = await database.Users.AsNoTracking().SingleOrDefaultAsync(u => u.Id == userId.Value, cancellationToken);
+            if (user is null) return UnauthorizedProblem();
+            if (user.IsSuspended) return ForbiddenProblem();
+
+            var masterIngredients = await database.Ingredients
+                .AsNoTracking()
+                .Where(i => i.Status == "ACTIVE")
+                .OrderBy(i => i.SortOrder)
+                .ToListAsync(cancellationToken);
+
+            var items = masterIngredients.Select(m => new MasterIngredientItem(
+                ItemKey: m.ItemKey,
+                DisplayName: m.DisplayName,
+                Description: m.Description,
+                ImageUrl: m.ImageUrl,
+                Category: m.Category,
+                PricePerUnit: m.PricePerUnit,
+                BaseMaxQuantity: m.BaseMaxQuantity,
+                MaxQuantityPerLevel: m.MaxQuantityPerLevel,
+                SortOrder: m.SortOrder
+            )).ToList();
+
+            return Ok(new MasterIngredientsResponse(items));
         }
+        catch (Exception ex)
+        {
+            logger.LogError(ex, "Error fetching master ingredients.");
+            return StatusCode(StatusCodes.Status500InternalServerError, new ProblemDetails
+            {
+                Type = "https://tools.ietf.org/html/rfc7807",
+                Title = "Backend Error",
+                Status = StatusCodes.Status500InternalServerError,
+                Detail = "An unexpected error occurred while loading master ingredients."
+            });
+        }
+    }
 
     // ==========================================
     // PATCH /api/v1/ingredients (ปรับปรุงจำนวน ingredient โดยตรง - Admin/Internal)
@@ -2597,6 +2649,19 @@ public sealed class GameController(
         int CurrentQuantity,
         int SortOrder);
 
+    public sealed record MasterIngredientItem(
+        string ItemKey,
+        string DisplayName,
+        string Description,
+        string ImageUrl,
+        string Category,
+        int PricePerUnit,
+        int BaseMaxQuantity,
+        int MaxQuantityPerLevel,
+        int SortOrder);
+
+    public sealed record MasterIngredientsResponse(List<MasterIngredientItem> Items);
+
     public sealed record InventoryResponse(
         int Energy,
         int MaxEnergy,
@@ -2653,6 +2718,7 @@ public sealed class GameController(
     public sealed record ProfileResponse(
         string Id,
         string DisplayName,
+        string? Email,
         int Level,
         int Coins,
         int Diamonds,
