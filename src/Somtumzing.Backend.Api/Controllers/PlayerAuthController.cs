@@ -1034,6 +1034,7 @@ public sealed class PlayerAuthController(
     public sealed record ProfileResponse(
         string Id,
         string DisplayName,
+        string? Email,
         int Coins,
         int BestScore,
         int TotalServed,
