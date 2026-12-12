@@ -132,6 +132,7 @@ StartRun ──► response มี effectiveAttributes (permanent ล้วน �
       "baseValue": 100,
       "growthPerLevel": 2,
       "imageUrl": "/assets/images/attributes/cart_speed.png",
+      "levelUpCost": 50,
       "description": "เข็นเร็วขึ้น หลบเจ้าหน้าที่พ้นง่าย"
     }
   ]
@@ -156,7 +157,7 @@ StartRun ──► response มี effectiveAttributes (permanent ล้วน �
 
 ### 7.4 `POST /api/v1/attributes/{attributeKey}/levelup` — อัปเลเวลถาวร
 
-ราคา = `LevelUpCost × Level` ( coins), คืนค่าใหม่ + เหรียญคงเหลือ ใช้สูตรเดียวกับ shop upgrades เดิม
+ราคา = `ceil(LevelUpCost × Level ปัจจุบัน)` (coins) โดย `GET /attributes` ส่ง `levelUpCost` (ค่าจาก master) กลับมาด้วยให้ frontend คำนวณราคาเลเวลถัดไปแสดงบนปุ่มได้ตรงกับที่เซิร์ฟเวอร์หักจริง; คืนค่าใหม่ + เหรียญคงเหลือ ใช้สูตรเดียวกับ shop upgrades เดิม
 
 ## 8. ลำดับงาน implement ที่แนะนำ
 

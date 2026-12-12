@@ -2537,7 +2537,8 @@ public sealed class GameController(
                     Value: m.BaseValue + (level - 1) * m.GrowthPerLevel,
                     BaseValue: m.BaseValue,
                     GrowthPerLevel: m.GrowthPerLevel,
-                    ImageUrl: m.ImageUrl);
+                    ImageUrl: m.ImageUrl,
+                    LevelUpCost: m.LevelUpCost);
             }).ToList();
 
             return Ok(new PlayerAttributesResponse(items));
@@ -3871,7 +3872,9 @@ public sealed class GameController(
         decimal Value,
         decimal BaseValue,
         decimal GrowthPerLevel,
-        string? ImageUrl);
+        string? ImageUrl,
+        // ค่าฐานสำหรับคำนวณราคาเลเวลถัดไปฝั่ง client: cost = ceil(LevelUpCost x Level ปัจจุบัน) — สูตรเดียวกับ POST levelup
+        decimal LevelUpCost);
 
     public sealed record PlayerAttributesResponse(List<PlayerAttributeItem> Attributes);
 
