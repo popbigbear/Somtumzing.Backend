@@ -207,7 +207,7 @@ NetProfit = GrossRevenue × (1 - RawMaterialCostRate)
 
 **การปลดล็อกด่าน:**
 ```
-PlayerTotalStars = SUM(BestStars ของทุกด่าน)
+PlayerTotalStars = SUM(TotalStars สะสมของทุกด่าน)   // cumulative stars ตามสเปก docs/API-Specification.md
 
 ด่านปลดล็อกถ้า: PlayerTotalStars >= Stage.RequiredUnlockStars
 ```

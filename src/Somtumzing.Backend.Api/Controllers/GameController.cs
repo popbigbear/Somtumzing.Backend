@@ -1,4 +1,4 @@
-using System.ComponentModel.DataAnnotations;
+﻿using System.ComponentModel.DataAnnotations;
 using System.Security.Claims;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
@@ -763,7 +763,7 @@ public sealed class GameController(
             var totalPlayerStars = await database.PlayerStageProgress
                 .AsNoTracking()
                 .Where(p => p.UserPK == userId.Value)
-                .SumAsync(p => (int?)p.BestStars, cancellationToken) ?? 0;
+                .SumAsync(p => (int?)p.TotalStars, cancellationToken) ?? 0;
 
             var isUnlocked = progress != null ? progress.Status != "LOCKED" : totalPlayerStars >= stage.RequiredUnlockStars;
 
@@ -828,7 +828,7 @@ public sealed class GameController(
                 .ToListAsync(cancellationToken);
 
             var progressDict = progresses.ToDictionary(p => p.StagePK, p => p);
-            var totalStars = progresses.Sum(p => p.BestStars);
+            var totalStars = progresses.Sum(p => p.TotalStars);
 
             stage = allStages.FirstOrDefault(s => 
                 (progressDict.TryGetValue(s.PK, out var prog) && prog.Status != "LOCKED") ||
@@ -970,6 +970,97 @@ public sealed class GameController(
         int earnedStars = 0;
         bool targetReached = false;
 
+        // 🍽️ จำนวนวัตถุดิบที่ใช้จริงในรอบ (frontend รายงานเป็นจำนวนช้อนต่อ ItemKey)
+        // ถ้าไม่ส่ง IngredientsUsed (client เก่า) จะ fallback เป็นโหมดเดิม: หัก TotalServed จากทุกวัตถุดิบที่มี
+        var useReportedUsage = request.IngredientsUsed is { Count: > 0 };
+        Dictionary<string, int>? reportedUsage = null;
+        if (useReportedUsage)
+        {
+            var masterIngredients = await database.Ingredients
+                .AsNoTracking()
+                .Where(i => i.Status == "ACTIVE")
+                .ToListAsync(cancellationToken);
+            var masterByKey = masterIngredients.ToDictionary(i => i.ItemKey, StringComparer.OrdinalIgnoreCase);
+
+            reportedUsage = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+            foreach (var entry in request.IngredientsUsed!)
+            {
+                if (entry.Value < 0 || !masterByKey.TryGetValue(entry.Key, out var master))
+                {
+                    return BadRequest(new ProblemDetails
+                    {
+                        Type = "https://tools.ietf.org/html/rfc7807",
+                        Title = "Invalid IngredientsUsed",
+                        Status = StatusCodes.Status400BadRequest,
+                        Detail = $"วัตถุดิบ '{entry.Key}' ไม่ถูกต้องหรือไม่พบในระบบ"
+                    });
+                }
+
+                reportedUsage[master.ItemKey] = reportedUsage.GetValueOrDefault(master.ItemKey) + entry.Value;
+            }
+        }
+
+        // 🍽️ ตรวจสอบวัตถุดิบก่อนแตะข้อมูลใด ๆ (fail fast)
+        var ownedIngredients = new List<PlayerIngredient>();
+        if (request.TotalServed > 0 || useReportedUsage)
+        {
+            ownedIngredients = await database.PlayerIngredients
+                .Include(pi => pi.Ingredient)
+                .Where(i => i.PlayerPK == userId)
+                .ToListAsync(cancellationToken);
+
+            if (ownedIngredients.Count == 0)
+            {
+                return Conflict(new ProblemDetails
+                {
+                    Type = "https://tools.ietf.org/html/rfc7807",
+                    Title = "Insufficient Ingredients",
+                    Status = StatusCodes.Status409Conflict,
+                    Detail = "ไม่มีวัตถุดิบในคลัง"
+                });
+            }
+
+            if (!useReportedUsage)
+            {
+                // โหมดเดิม: ทุกวัตถุดิบที่มีต้องไม่ต่ำกว่า TotalServed
+                foreach (var playerIng in ownedIngredients)
+                {
+                    if (playerIng.Quantity < request.TotalServed)
+                    {
+                        var displayName = playerIng.Ingredient?.DisplayName ?? playerIng.ItemKey;
+                        return Conflict(new ProblemDetails
+                        {
+                            Type = "https://tools.ietf.org/html/rfc7807",
+                            Title = "Insufficient Ingredients",
+                            Status = StatusCodes.Status409Conflict,
+                            Detail = $"วัตถุดิบ {displayName} ไม่พอ (ต้องการ {request.TotalServed} มี {playerIng.Quantity})"
+                        });
+                    }
+                }
+            }
+            else
+            {
+                // โหมดใช้จริง: ตรวจเฉพาะวัตถุดิบที่รายงานว่าใช้เท่านั้น
+                foreach (var entry in reportedUsage!.Where(e => e.Value > 0))
+                {
+                    var playerIng = ownedIngredients.FirstOrDefault(pi =>
+                        string.Equals(pi.Ingredient?.ItemKey ?? pi.ItemKey, entry.Key, StringComparison.OrdinalIgnoreCase));
+                    var available = playerIng?.Quantity ?? 0;
+                    if (available < entry.Value)
+                    {
+                        var displayName = playerIng?.Ingredient?.DisplayName ?? entry.Key;
+                        return Conflict(new ProblemDetails
+                        {
+                            Type = "https://tools.ietf.org/html/rfc7807",
+                            Title = "Insufficient Ingredients",
+                            Status = StatusCodes.Status409Conflict,
+                            Detail = $"วัตถุดิบ {displayName} ไม่พอ (ต้องการ {entry.Value} มี {available})"
+                        });
+                    }
+                }
+            }
+        }
+
         if (session is not null && session.Status == "ACTIVE")
         {
             session.Status = "COMPLETED";
@@ -1032,7 +1123,6 @@ public sealed class GameController(
                 else
                 {
                     // อัปเดตสถิติเดิม
-                    var oldBestStars = progress.BestStars;
                     progress.BestStars = Math.Max(progress.BestStars, earnedStars);
                     progress.TotalStars += earnedStars;
                     if (netProfit > progress.BestNetProfit)
@@ -1076,68 +1166,29 @@ public sealed class GameController(
             user.BestScore = request.Score;
         }
 
-        // 🍽️ Consume ingredients per serve
+        // 🍽️ หักวัตถุดิบ — โหมดใช้จริง: หักตามจำนวนที่รายงานต่อ ItemKey, โหมดเดิม: หัก TotalServed ทุกตัวที่มี
         var consumedIngredients = new Dictionary<string, int>();
-        if (request.TotalServed > 0)
+        if (useReportedUsage && reportedUsage is not null)
         {
-            // Load master ingredients with consumption rate
-            var masterIngredients = await database.Ingredients
-                .AsNoTracking()
-                .Where(i => i.Status == "ACTIVE")
-                .ToListAsync(cancellationToken);
-
-            var playerIngredients = await database.PlayerIngredients
-                .Include(pi => pi.Ingredient)
-                .Where(i => i.PlayerPK == userId)
-                .ToListAsync(cancellationToken);
-
-            var playerIngredientDict = playerIngredients.ToDictionary(i => i.IngredientPK, i => i);
-
-            // Check if enough ingredients
-            foreach (var master in masterIngredients)
+            foreach (var entry in reportedUsage.Where(e => e.Value > 0))
             {
-                var perServe = master.BaseMaxQuantity > 0 ? 1 : 0; // Default 1 per serve for basic ingredients
-                var needed = perServe * request.TotalServed;
-                
-                if (playerIngredientDict.TryGetValue(master.PK, out var playerIng))
-                {
-                    var available = playerIng.Quantity;
-                    if (available < needed)
-                    {
-                        return Conflict(new ProblemDetails
-                        {
-                            Type = "https://tools.ietf.org/html/rfc7807",
-                            Title = "Insufficient Ingredients",
-                            Status = StatusCodes.Status409Conflict,
-                            Detail = $"วัตถุดิบ {master.DisplayName} ไม่พอ (ต้องการ {needed} มี {available})"
-                        });
-                    }
-                }
-                else
-                {
-                    // Player doesn't have this ingredient
-                    return Conflict(new ProblemDetails
-                    {
-                        Type = "https://tools.ietf.org/html/rfc7807",
-                        Title = "Insufficient Ingredients",
-                        Status = StatusCodes.Status409Conflict,
-                        Detail = $"ไม่มีวัตถุดิบ {master.DisplayName} ในคลัง"
-                    });
-                }
+                // ตรวจความพอแล้วด้านบนแบบ fail fast — รายการที่ผ่านต้องมี record ในคลัง
+                var playerIng = ownedIngredients.FirstOrDefault(pi =>
+                    string.Equals(pi.Ingredient?.ItemKey ?? pi.ItemKey, entry.Key, StringComparison.OrdinalIgnoreCase));
+                if (playerIng is null) continue;
+
+                playerIng.Quantity -= entry.Value;
+                playerIng.UpdatedDate = DateTimeOffset.UtcNow;
+                consumedIngredients[entry.Key] = entry.Value;
             }
-
-            // Deduct ingredients
-            foreach (var master in masterIngredients)
+        }
+        else
+        {
+            foreach (var playerIng in ownedIngredients)
             {
-                var perServe = master.BaseMaxQuantity > 0 ? 1 : 0;
-                var needed = perServe * request.TotalServed;
-                
-                if (playerIngredientDict.TryGetValue(master.PK, out var playerIng))
-                {
-                    playerIng.Quantity -= needed;
-                    playerIng.UpdatedDate = DateTimeOffset.UtcNow;
-                    consumedIngredients[master.ItemKey] = needed;
-                }
+                playerIng.Quantity -= request.TotalServed;
+                playerIng.UpdatedDate = DateTimeOffset.UtcNow;
+                consumedIngredients[playerIng.Ingredient?.ItemKey ?? playerIng.ItemKey] = request.TotalServed;
             }
         }
 
@@ -2058,8 +2109,8 @@ public sealed class GameController(
 
             var progressDict = progresses.ToDictionary(p => p.StagePK, p => p);
 
-            // คำนวณ TotalStars รวมของผู้เล่น (จาก BestStars ทุกด่าน)
-            var totalPlayerStars = progresses.Sum(p => p.BestStars);
+            // คำนวณ TotalStars รวมของผู้เล่น (ผลรวม TotalStars สะสมทุกด่าน - cumulative stars สำหรับปลดล็อกด่าน)
+            var totalPlayerStars = progresses.Sum(p => p.TotalStars);
 
             var stageItems = new List<StageItem>();
             foreach (var stage in stages)
@@ -2215,11 +2266,11 @@ public sealed class GameController(
                 .AsNoTracking()
                 .SingleOrDefaultAsync(p => p.UserPK == userId.Value && p.StagePK == stage.PK, cancellationToken);
 
-            // คำนวณ TotalStars รวมของผู้เล่น
+            // คำนวณ TotalStars รวมของผู้เล่น (ผลรวม TotalStars สะสมทุกด่าน)
             var totalPlayerStars = await database.PlayerStageProgress
                 .AsNoTracking()
                 .Where(p => p.UserPK == userId.Value)
-                .SumAsync(p => p.BestStars, cancellationToken);
+                .SumAsync(p => p.TotalStars, cancellationToken);
 
             var isUnlocked = progress != null ? progress.Status != "LOCKED" : totalPlayerStars >= stage.RequiredUnlockStars;
 
@@ -3087,7 +3138,7 @@ public sealed class GameController(
         decimal TargetSalesAmount = 0,
         int MaxTableCapacity = 0,
         int DeliveryQueueLimit = 0);
-    public sealed record FinishRunRequest([Range(0, int.MaxValue)] int Score, int TotalServed);
+    public sealed record FinishRunRequest([Range(0, int.MaxValue)] int Score, int TotalServed, Dictionary<string, int>? IngredientsUsed = null);
     public sealed record FinishRunResponse(
         string RunId, 
         int Score, 

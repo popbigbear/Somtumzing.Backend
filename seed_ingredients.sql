@@ -24,7 +24,14 @@ VALUES
 -- Special ingredients (หายาก/อีเวนต์)
 (gen_random_uuid(), 'ING_011', 'ACTIVE', 'bird_chili', 'พริกชี้ฟ้า', 'พริกชี้ฟ้าพันธุ์หายาก เผ็ดสุดๆ', '/assets/images/ingredients/bird_chili.png', 50, 10, 2, 11, 'special', NOW(), NOW()),
 (gen_random_uuid(), 'ING_012', 'ACTIVE', 'krabi_lime', 'มะนาวกระบี่', 'มะนาวพันธุ์กระบี่ เปรี้ยวหอมพิเศษ', '/assets/images/ingredients/krabi_lime.png', 40, 10, 2, 12, 'special', NOW(), NOW()),
-(gen_random_uuid(), 'ING_013', 'ACTIVE', 'golden_fish', 'น้ำปลาทองคำ', 'น้ำปลาพรีเมียม รสชาติเข้มข้น', '/assets/images/ingredients/golden_fish.png', 100, 5, 1, 13, 'special', NOW(), NOW())
+(gen_random_uuid(), 'ING_013', 'ACTIVE', 'golden_fish', 'น้ำปลาทองคำ', 'น้ำปลาพรีเมียม รสชาติเข้มข้น', '/assets/images/ingredients/golden_fish.png', 100, 5, 1, 13, 'special', NOW(), NOW()),
+
+-- Run ingredients (คีย์ตรงกับ engine ฝั่ง frontend: mango, saltedCrab, freshShrimp, msg, garlic)
+(gen_random_uuid(), 'ING_014', 'ACTIVE', 'mango', 'มะม่วง', 'มะม่วงเปรี้ยวเพิ่มรสจัดจ้าน', '/assets/images/ingredients/mango.png', 8, 30, 8, 14, 'basic', NOW(), NOW()),
+(gen_random_uuid(), 'ING_015', 'ACTIVE', 'saltedCrab', 'ปูดอง', 'ปูดองเค็มมันเพิ่มความนัว', '/assets/images/ingredients/saltedCrab.png', 25, 15, 5, 15, 'premium', NOW(), NOW()),
+(gen_random_uuid(), 'ING_016', 'ACTIVE', 'freshShrimp', 'กุ้งสด', 'กุ้งสดเนื้อเด้ง', '/assets/images/ingredients/freshShrimp.png', 20, 15, 5, 16, 'premium', NOW(), NOW()),
+(gen_random_uuid(), 'ING_017', 'ACTIVE', 'msg', 'ผงชูรส', 'ผงชูรสเพิ่มความนัวกลมกล่อม', '/assets/images/ingredients/msg.png', 5, 50, 10, 17, 'basic', NOW(), NOW()),
+(gen_random_uuid(), 'ING_018', 'ACTIVE', 'garlic', 'กระเทียม', 'กระเทียมสดเพิ่มความหอม', '/assets/images/ingredients/garlic.png', 5, 30, 8, 18, 'basic', NOW(), NOW())
 
 ON CONFLICT ("ItemKey") DO UPDATE SET
     "DisplayName" = EXCLUDED."DisplayName",
