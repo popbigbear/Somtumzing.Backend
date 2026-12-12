@@ -689,8 +689,12 @@ public sealed class GameController(
     [ProducesResponseType(typeof(RunResponse), StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status401Unauthorized)]
     [ProducesResponseType(StatusCodes.Status403Forbidden)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
     [ProducesResponseType(StatusCodes.Status409Conflict)]
-    public async Task<ActionResult<RunResponse>> StartRun(CancellationToken cancellationToken)
+    public async Task<ActionResult<RunResponse>> StartRun(
+        [FromQuery] string? stageId = null,
+        [FromQuery] int? configVersion = null,
+        CancellationToken cancellationToken = default)
     {
         var userId = GetCurrentUserId();
         if (userId == null) return UnauthorizedProblem();
@@ -729,21 +733,127 @@ public sealed class GameController(
         if (staleSessions.Count > 0)
             await database.SaveChangesAsync(cancellationToken);
 
-        // หา StageConfig ที่ PUBLISHED มาใช้ (ถ้าไม่มีให้สร้าง default)
-        var stageConfig = await database.StageConfigs
-            .AsNoTracking()
-            .Where(sc => sc.Status == "PUBLISHED")
-            .OrderBy(sc => sc.ConfigVersion)
-            .FirstOrDefaultAsync(cancellationToken);
+        // หา Stage และ StageConfig ที่ต้องการ
+        Stage? stage = null;
+        StageConfig? stageConfig = null;
+
+        if (!string.IsNullOrWhiteSpace(stageId))
+        {
+            // ผู้เล่นระบุ stage มา - ต้องตรวจสอบว่าปลดล็อกแล้ว
+            stage = await database.Stages
+                .AsNoTracking()
+                .SingleOrDefaultAsync(s => s.StageKey == stageId && s.Status == "PUBLISHED", cancellationToken);
+
+            if (stage is null)
+            {
+                return NotFound(new ProblemDetails
+                {
+                    Type = "https://tools.ietf.org/html/rfc7807",
+                    Title = "Stage Not Found",
+                    Status = StatusCodes.Status404NotFound,
+                    Detail = $"ไม่พบด่าน '{stageId}' หรือด่านยังไม่เปิดให้บริการ."
+                });
+            }
+
+            // ตรวจสอบว่าปลดล็อกด่านแล้วหรือยัง
+            var progress = await database.PlayerStageProgress
+                .AsNoTracking()
+                .SingleOrDefaultAsync(p => p.UserPK == userId.Value && p.StagePK == stage.PK, cancellationToken);
+
+            var totalPlayerStars = await database.PlayerStageProgress
+                .AsNoTracking()
+                .Where(p => p.UserPK == userId.Value)
+                .SumAsync(p => (int?)p.BestStars, cancellationToken) ?? 0;
+
+            var isUnlocked = progress != null ? progress.Status != "LOCKED" : totalPlayerStars >= stage.RequiredUnlockStars;
+
+            if (!isUnlocked)
+            {
+                return Conflict(new ProblemDetails
+                {
+                    Type = "https://tools.ietf.org/html/rfc7807",
+                    Title = "Stage Locked",
+                    Status = StatusCodes.Status409Conflict,
+                    Detail = $"ด่าน '{stage.DisplayName}' ยังไม่ปลดล็อก (ต้องการ {stage.RequiredUnlockStars} ดาว มี {totalPlayerStars} ดาว)."
+                });
+            }
+
+            // หา config ตาม version ที่ระบุ หรือใช้ default
+            if (configVersion.HasValue)
+            {
+                stageConfig = await database.StageConfigs
+                    .AsNoTracking()
+                    .SingleOrDefaultAsync(sc => sc.StagePK == stage.PK 
+                        && sc.ConfigVersion == configVersion.Value 
+                        && sc.Status == "PUBLISHED", cancellationToken);
+            }
+            else
+            {
+                stageConfig = await database.StageConfigs
+                    .AsNoTracking()
+                    .SingleOrDefaultAsync(sc => sc.StagePK == stage.PK 
+                        && sc.ConfigVersion == stage.DefaultConfigVersion 
+                        && sc.Status == "PUBLISHED", cancellationToken);
+                
+                stageConfig ??= await database.StageConfigs
+                    .AsNoTracking()
+                    .Where(sc => sc.StagePK == stage.PK && sc.Status == "PUBLISHED")
+                    .OrderByDescending(sc => sc.ConfigVersion)
+                    .FirstOrDefaultAsync(cancellationToken);
+            }
+
+            if (stageConfig is null)
+            {
+                return NotFound(new ProblemDetails
+                {
+                    Type = "https://tools.ietf.org/html/rfc7807",
+                    Title = "Stage Config Not Found",
+                    Status = StatusCodes.Status404NotFound,
+                    Detail = $"ด่าน '{stageId}' ไม่มีคอนฟิกที่เผยแพร่."
+                });
+            }
+        }
+        else
+        {
+            // ไม่ได้ระบุ stageId - ใช้ด่านแรกที่ปลดล็อกแล้ว (backward compatible)
+            var allStages = await database.Stages
+                .AsNoTracking()
+                .Where(s => s.Status == "PUBLISHED")
+                .OrderBy(s => s.SortOrder)
+                .ToListAsync(cancellationToken);
+
+            var progresses = await database.PlayerStageProgress
+                .AsNoTracking()
+                .Where(p => p.UserPK == userId.Value)
+                .ToListAsync(cancellationToken);
+
+            var progressDict = progresses.ToDictionary(p => p.StagePK, p => p);
+            var totalStars = progresses.Sum(p => p.BestStars);
+
+            stage = allStages.FirstOrDefault(s => 
+                (progressDict.TryGetValue(s.PK, out var prog) && prog.Status != "LOCKED") ||
+                (!progressDict.ContainsKey(s.PK) && totalStars >= s.RequiredUnlockStars));
+
+            stage ??= allStages.FirstOrDefault();
+
+            if (stage is not null)
+            {
+                stageConfig = await database.StageConfigs
+                    .AsNoTracking()
+                    .Where(sc => sc.StagePK == stage.PK && sc.Status == "PUBLISHED")
+                    .OrderBy(sc => sc.ConfigVersion)
+                    .FirstOrDefaultAsync(cancellationToken);
+            }
+        }
 
         if (stageConfig is null)
         {
-            // สร้าง Stage + StageConfig เริ่มต้น
-            var stage = new Stage
+            // สร้าง Stage + StageConfig เริ่มต้น (กรณีไม่มีข้อมูลใน DB)
+            stage = new Stage
             {
                 PK = Guid.NewGuid(),
                 Code = $"STG_{Guid.NewGuid():N}".Substring(0, 16),
-                Status = "ACTIVE",
+                Status = "PUBLISHED",
                 StageKey = "DEFAULT_STAGE",
                 DisplayName = "ร้านส้มตำเริ่มต้น",
                 SortOrder = 1,
@@ -796,12 +906,26 @@ public sealed class GameController(
         await database.SaveChangesAsync(cancellationToken);
 
         var runId = session.PK.ToString();
-        logger.LogInformation(GameEvent, "Player {PlayerId} started a new run {RunId} (SessionPK: {SessionPK}), Energy: {Energy}", userId, runId, session.PK, user.Energy);
+        
+        // ดึงข้อมูล Stage สำหรับ response
+        var stageInfo = stage ?? await database.Stages
+            .AsNoTracking()
+            .SingleOrDefaultAsync(s => s.PK == stageConfig.StagePK, cancellationToken);
+
+        logger.LogInformation(GameEvent, "Player {PlayerId} started a new run {RunId} (SessionPK: {SessionPK}, Stage: {StageKey}), Energy: {Energy}", 
+            userId, runId, session.PK, stageInfo?.StageKey ?? "unknown", user.Energy);
 
         return Ok(new RunResponse(
             RunId: runId,
             Status: "IN_PROGRESS",
-            StartedAt: now.ToString("yyyy-MM-ddTHH:mm:ss") + "Z"));
+            StartedAt: now.ToString("yyyy-MM-ddTHH:mm:ss") + "Z",
+            StageId: stageInfo?.StageKey ?? stageConfig.StagePK.ToString(),
+            StageName: stageInfo?.DisplayName ?? "Unknown Stage",
+            ConfigVersion: stageConfig.ConfigVersion,
+            DurationSeconds: stageConfig.DurationSeconds,
+            TargetSalesAmount: stageConfig.TargetSalesAmount ?? 0,
+            MaxTableCapacity: stageConfig.MaxTableCapacity,
+            DeliveryQueueLimit: stageConfig.DeliveryQueueLimit));
     }
 
     // ==========================================
@@ -839,12 +963,104 @@ public sealed class GameController(
         // หา GameSession จาก runId (PK หรือ Code)
         var session = await database.GameSessions
             .SingleOrDefaultAsync(s => (s.PK.ToString() == runId || s.Code == runId) && s.UserPK == userId, cancellationToken);
+
+        // เตรียมตัวแปรสำหรับ Stage Progress
+        decimal grossRevenue = request.Score;
+        decimal netProfit = 0;
+        int earnedStars = 0;
+        bool targetReached = false;
+
         if (session is not null && session.Status == "ACTIVE")
         {
             session.Status = "COMPLETED";
             session.EndedDate = DateTimeOffset.UtcNow;
             session.SettledDate = DateTimeOffset.UtcNow;
             session.UpdatedDate = DateTimeOffset.UtcNow;
+
+            // ดึง StageConfig เพื่อคำนวณ NetProfit และ EarnedStars
+            var stageConfig = await database.StageConfigs
+                .AsNoTracking()
+                .SingleOrDefaultAsync(sc => sc.StagePK == session.StagePK && sc.ConfigVersion == session.ConfigVersion, cancellationToken);
+
+            if (stageConfig is not null)
+            {
+                var costRate = stageConfig.RawMaterialCostRate ?? 0.30m;
+                netProfit = grossRevenue * (1 - costRate);
+
+                // คำนวณดาวจาก % ของ TargetSalesAmount ที่ทำได้
+                var target = stageConfig.TargetSalesAmount ?? 0;
+                if (target > 0)
+                {
+                    var ratio = grossRevenue / target;
+                    earnedStars = ratio >= 1.0m ? 3 : ratio >= 0.7m ? 2 : ratio >= 0.4m ? 1 : 0;
+                    targetReached = ratio >= 1.0m;
+                }
+                else
+                {
+                    // ไม่มี target - ให้ 1 ดาวถ้ามีรายได้
+                    earnedStars = grossRevenue > 0 ? 1 : 0;
+                }
+
+                session.GrossRevenue = grossRevenue;
+                session.NetProfit = netProfit;
+                session.EarnedStars = earnedStars;
+
+                // อัปเดต PlayerStageProgress
+                var progress = await database.PlayerStageProgress
+                    .SingleOrDefaultAsync(p => p.UserPK == userId.Value && p.StagePK == session.StagePK, cancellationToken);
+
+                if (progress is null)
+                {
+                    // สร้าง progress ใหม่
+                    progress = new PlayerStageProgress
+                    {
+                        PK = Guid.NewGuid(),
+                        Code = $"PSP_{Guid.NewGuid():N}".Substring(0, 16),
+                        Status = earnedStars > 0 ? "COMPLETED" : "UNLOCKED",
+                        UserPK = userId.Value,
+                        StagePK = session.StagePK,
+                        BestStars = earnedStars,
+                        TotalStars = earnedStars,
+                        BestNetProfit = netProfit,
+                        FirstCompletedDate = targetReached ? DateTimeOffset.UtcNow : null,
+                        LastPlayedDate = DateTimeOffset.UtcNow,
+                        CreatedDate = DateTimeOffset.UtcNow,
+                        UpdatedDate = DateTimeOffset.UtcNow
+                    };
+                    database.PlayerStageProgress.Add(progress);
+                }
+                else
+                {
+                    // อัปเดตสถิติเดิม
+                    var oldBestStars = progress.BestStars;
+                    progress.BestStars = Math.Max(progress.BestStars, earnedStars);
+                    progress.TotalStars += earnedStars;
+                    if (netProfit > progress.BestNetProfit)
+                    {
+                        progress.BestNetProfit = netProfit;
+                    }
+                    if (targetReached && progress.FirstCompletedDate == null)
+                    {
+                        progress.FirstCompletedDate = DateTimeOffset.UtcNow;
+                    }
+                    progress.LastPlayedDate = DateTimeOffset.UtcNow;
+                    progress.UpdatedDate = DateTimeOffset.UtcNow;
+
+                    // อัปเดต Status: COMPLETED ถ้าเคยได้ดาว, ไม่งั้น UNLOCKED
+                    if (progress.BestStars > 0)
+                    {
+                        progress.Status = "COMPLETED";
+                    }
+                    else if (progress.Status == "LOCKED")
+                    {
+                        progress.Status = "UNLOCKED";
+                    }
+                }
+
+                logger.LogInformation(GameEvent, 
+                    "Player {PlayerId} stage {StagePK} progress updated: EarnedStars={EarnedStars}, BestStars={BestStars}, TotalStars={TotalStars}, GrossRevenue={Gross}, NetProfit={Net}",
+                    userId, session.StagePK, earnedStars, progress.BestStars, progress.TotalStars, grossRevenue, netProfit);
+            }
         }
 
         // คำนวณเหรียญรางวัลและอัปเดตสถิติจริงลงในฐานข้อมูล
@@ -927,8 +1143,8 @@ public sealed class GameController(
 
         await database.SaveChangesAsync(cancellationToken);
 
-        logger.LogInformation(GameEvent, "Player {PlayerId} finished run {RunId} with score {Score}, earned {Coins} coins, served {TotalServed}, consumed: {Consumed}", 
-            userId, runId, request.Score, earnedCoins, request.TotalServed, string.Join(", ", consumedIngredients.Select(kvp => $"{kvp.Key}:{kvp.Value}")));
+        logger.LogInformation(GameEvent, "Player {PlayerId} finished run {RunId} with score {Score}, earned {Coins} coins, served {TotalServed}, stars {Stars}, consumed: {Consumed}", 
+            userId, runId, request.Score, earnedCoins, request.TotalServed, earnedStars, string.Join(", ", consumedIngredients.Select(kvp => $"{kvp.Key}:{kvp.Value}")));
 
         return Ok(new FinishRunResponse(
             RunId: runId,
@@ -936,7 +1152,11 @@ public sealed class GameController(
             CoinsEarned: earnedCoins,
             TotalCoins: user.Coins,
             NewBestScore: isNewBest,
-            ConsumedIngredients: consumedIngredients));
+            ConsumedIngredients: consumedIngredients,
+            GrossRevenue: grossRevenue,
+            NetProfit: netProfit,
+            EarnedStars: earnedStars,
+            TargetReached: targetReached));
     }
 
     // ==========================================
@@ -1285,6 +1505,7 @@ public sealed class GameController(
                     PK = Guid.NewGuid(),
                     PlayerPK = userId.Value,
                     IngredientPK = m.PK,
+                    ItemKey = m.ItemKey,
                     Quantity = m.BaseMaxQuantity > 0 ? 5 : 0,
                     Status = "ACTIVE",
                     CreatedDate = DateTimeOffset.UtcNow,
@@ -1505,6 +1726,7 @@ public sealed class GameController(
                         PK = Guid.NewGuid(),
                         PlayerPK = userId.Value,
                         IngredientPK = master.PK,
+                        ItemKey = master.ItemKey,
                         Quantity = quantity,
                         Status = "ACTIVE",
                         CreatedDate = DateTimeOffset.UtcNow,
@@ -1706,6 +1928,7 @@ public sealed class GameController(
                         PK = Guid.NewGuid(),
                         PlayerPK = userId.Value,
                         IngredientPK = master.PK,
+                        ItemKey = master.ItemKey,
                         Quantity = detail.NewQuantity,
                         Status = "ACTIVE",
                         CreatedDate = DateTimeOffset.UtcNow,
@@ -1827,6 +2050,17 @@ public sealed class GameController(
                 .OrderBy(s => s.SortOrder)
                 .ToListAsync(cancellationToken);
 
+            // ดึง PlayerStageProgress ของผู้เล่น
+            var progresses = await database.PlayerStageProgress
+                .AsNoTracking()
+                .Where(p => p.UserPK == userId.Value)
+                .ToListAsync(cancellationToken);
+
+            var progressDict = progresses.ToDictionary(p => p.StagePK, p => p);
+
+            // คำนวณ TotalStars รวมของผู้เล่น (จาก BestStars ทุกด่าน)
+            var totalPlayerStars = progresses.Sum(p => p.BestStars);
+
             var stageItems = new List<StageItem>();
             foreach (var stage in stages)
             {
@@ -1846,12 +2080,25 @@ public sealed class GameController(
                     RawMaterialCostRate: c.RawMaterialCostRate ?? 0,
                     ChaosConfig: c.ChaosConfig)).ToList();
 
+                // หา progress ของด่านนี้
+                progressDict.TryGetValue(stage.PK, out var progress);
+
+                // คำนวณสถานะ: ถ้าไม่มี progress และดาวไม่พอ = LOCKED, ถ้ามี progress = ใช้ Status จาก DB
+                var status = progress?.Status ?? (totalPlayerStars >= stage.RequiredUnlockStars ? "UNLOCKED" : "LOCKED");
+                var isUnlocked = status != "LOCKED";
+
                 stageItems.Add(new StageItem(
                     Id: stage.StageKey,
                     Name: stage.DisplayName,
                     SortOrder: stage.SortOrder,
                     RequiredUnlockStars: stage.RequiredUnlockStars,
-                    Configs: configItems));
+                    Configs: configItems,
+                    Status: status,
+                    IsUnlocked: isUnlocked,
+                    BestStars: progress?.BestStars ?? 0,
+                    TotalStars: progress?.TotalStars ?? 0,
+                    BestNetProfit: progress?.BestNetProfit ?? 0,
+                    PlayerTotalStars: totalPlayerStars));
             }
 
             return Ok(new StagesResponse(stageItems));
@@ -1860,6 +2107,148 @@ public sealed class GameController(
         {
             logger.LogError(ex, "Error fetching stages.");
             return StatusCode(500, new ProblemDetails { Title = "Backend Error", Detail = "Failed to load stages." });
+        }
+    }
+
+    // ==========================================
+    // GET /api/v1/stages/{stageId}/config (ดึงคอนฟิกด่าน)
+    // ==========================================
+    [HttpGet("stages/{stageId}/config")]
+    [ProducesResponseType(typeof(StageConfigDetailResponse), StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType(StatusCodes.Status403Forbidden)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    public async Task<ActionResult<StageConfigDetailResponse>> GetStageConfig(
+        string stageId,
+        [FromQuery] int? configVersion,
+        CancellationToken cancellationToken)
+    {
+        try
+        {
+            var userId = GetCurrentUserId();
+            if (userId == null) return UnauthorizedProblem();
+
+            var user = await database.Users.AsNoTracking().SingleOrDefaultAsync(u => u.Id == userId, cancellationToken);
+            if (user is null) return UnauthorizedProblem();
+            if (user.IsSuspended) return ForbiddenProblem();
+
+            // หา Stage จาก StageKey
+            var stage = await database.Stages
+                .AsNoTracking()
+                .SingleOrDefaultAsync(s => s.StageKey == stageId && s.Status == "PUBLISHED", cancellationToken);
+
+            if (stage is null)
+            {
+                return NotFound(new ProblemDetails
+                {
+                    Type = "https://tools.ietf.org/html/rfc7807",
+                    Title = "Stage Not Found",
+                    Status = StatusCodes.Status404NotFound,
+                    Detail = $"ไม่พบด่าน '{stageId}' หรือด่านยังไม่เปิดให้บริการ."
+                });
+            }
+
+            // หา StageConfig - ถ้าไม่ระบุ version ใช้ DefaultConfigVersion หรือ version ล่าสุดที่ PUBLISHED
+            StageConfig? config;
+            if (configVersion.HasValue)
+            {
+                config = await database.StageConfigs
+                    .AsNoTracking()
+                    .SingleOrDefaultAsync(sc => sc.StagePK == stage.PK 
+                        && sc.ConfigVersion == configVersion.Value 
+                        && sc.Status == "PUBLISHED", cancellationToken);
+            }
+            else
+            {
+                // ลอง DefaultConfigVersion ก่อน
+                config = await database.StageConfigs
+                    .AsNoTracking()
+                    .SingleOrDefaultAsync(sc => sc.StagePK == stage.PK 
+                        && sc.ConfigVersion == stage.DefaultConfigVersion 
+                        && sc.Status == "PUBLISHED", cancellationToken);
+                
+                // ถ้าไม่มี ใช้ version ล่าสุดที่ PUBLISHED
+                config ??= await database.StageConfigs
+                    .AsNoTracking()
+                    .Where(sc => sc.StagePK == stage.PK && sc.Status == "PUBLISHED")
+                    .OrderByDescending(sc => sc.ConfigVersion)
+                    .FirstOrDefaultAsync(cancellationToken);
+            }
+
+            if (config is null)
+            {
+                return NotFound(new ProblemDetails
+                {
+                    Type = "https://tools.ietf.org/html/rfc7807",
+                    Title = "Stage Config Not Found",
+                    Status = StatusCodes.Status404NotFound,
+                    Detail = configVersion.HasValue 
+                        ? $"ไม่พบคอนฟิกด่าน '{stageId}' เวอร์ชัน {configVersion.Value}."
+                        : $"ด่าน '{stageId}' ไม่มีคอนฟิกที่เผยแพร่."
+                });
+            }
+
+            // Parse ChaosConfig เพื่อดึง chaosPool
+            var activeChaosMechanics = new List<string>();
+            if (!string.IsNullOrWhiteSpace(config.ChaosConfig))
+            {
+                try
+                {
+                    using var doc = JsonDocument.Parse(config.ChaosConfig);
+                    if (doc.RootElement.TryGetProperty("chaosPool", out var chaosPool) 
+                        && chaosPool.ValueKind == JsonValueKind.Array)
+                    {
+                        foreach (var item in chaosPool.EnumerateArray())
+                        {
+                            activeChaosMechanics.Add(item.GetString() ?? string.Empty);
+                        }
+                    }
+                }
+                catch (JsonException)
+                {
+                    // ChaosConfig ไม่ใช่ JSON ที่ถูกต้อง - ข้ามไป (ใช้ list ว่าง)
+                }
+            }
+
+            // ดึง PlayerStageProgress
+            var progress = await database.PlayerStageProgress
+                .AsNoTracking()
+                .SingleOrDefaultAsync(p => p.UserPK == userId.Value && p.StagePK == stage.PK, cancellationToken);
+
+            // คำนวณ TotalStars รวมของผู้เล่น
+            var totalPlayerStars = await database.PlayerStageProgress
+                .AsNoTracking()
+                .Where(p => p.UserPK == userId.Value)
+                .SumAsync(p => p.BestStars, cancellationToken);
+
+            var isUnlocked = progress != null ? progress.Status != "LOCKED" : totalPlayerStars >= stage.RequiredUnlockStars;
+
+            var response = new StageConfigDetailResponse(
+                StageId: stage.StageKey,
+                StageName: stage.DisplayName,
+                ConfigVersion: config.ConfigVersion,
+                RequiredUnlockStars: stage.RequiredUnlockStars,
+                TargetSalesAmount: config.TargetSalesAmount ?? 0,
+                DurationSeconds: config.DurationSeconds,
+                MaxTableCapacity: config.MaxTableCapacity,
+                DeliveryQueueLimit: config.DeliveryQueueLimit,
+                RawMaterialCostRate: config.RawMaterialCostRate ?? 0,
+                RulesetKey: config.RulesetKey,
+                ActiveChaosMechanics: activeChaosMechanics,
+                ChaosConfig: config.ChaosConfig,
+                PlayerStatus: progress?.Status ?? (isUnlocked ? "UNLOCKED" : "LOCKED"),
+                IsUnlocked: isUnlocked,
+                BestStars: progress?.BestStars ?? 0,
+                TotalStarsEarned: progress?.TotalStars ?? 0,
+                BestNetProfit: progress?.BestNetProfit ?? 0,
+                PlayerTotalStars: totalPlayerStars);
+
+            return Ok(response);
+        }
+        catch (Exception ex)
+        {
+            logger.LogError(ex, "Error fetching stage config for stage {StageId}.", stageId);
+            return StatusCode(500, new ProblemDetails { Title = "Backend Error", Detail = "Failed to load stage config." });
         }
     }
 
@@ -2687,7 +3076,17 @@ public sealed class GameController(
     public sealed record WalletTransactionsResponse(List<WalletTransactionItem> Transactions, string? NextCursor);
 
     // Records สำหรับ Request/Response
-    public sealed record RunResponse(string RunId, string Status, string StartedAt);
+    public sealed record RunResponse(
+        string RunId, 
+        string Status, 
+        string StartedAt,
+        string StageId = "",
+        string StageName = "",
+        int ConfigVersion = 1,
+        int DurationSeconds = 300,
+        decimal TargetSalesAmount = 0,
+        int MaxTableCapacity = 0,
+        int DeliveryQueueLimit = 0);
     public sealed record FinishRunRequest([Range(0, int.MaxValue)] int Score, int TotalServed);
     public sealed record FinishRunResponse(
         string RunId, 
@@ -2695,7 +3094,11 @@ public sealed class GameController(
         int CoinsEarned, 
         int TotalCoins, 
         bool NewBestScore,
-        Dictionary<string, int>? ConsumedIngredients = null);
+        Dictionary<string, int>? ConsumedIngredients = null,
+        decimal GrossRevenue = 0,
+        decimal NetProfit = 0,
+        int EarnedStars = 0,
+        bool TargetReached = false);
     public sealed record LeaderboardItem(int Rank, string PlayerId, string DisplayName, int BestScore, string AvatarUrl);
     public sealed record LeaderboardResponse(List<LeaderboardItem> Leaders, LeaderboardItem Me);
     public sealed record PurchaseResponse(string UpgradeId, int NewLevel, int RemainingCoins);
@@ -2796,8 +3199,35 @@ public sealed class GameController(
         string Name,
         int SortOrder,
         int RequiredUnlockStars,
-        List<StageConfigItem> Configs);
+        List<StageConfigItem> Configs,
+        string Status = "LOCKED",
+        bool IsUnlocked = false,
+        int BestStars = 0,
+        int TotalStars = 0,
+        decimal BestNetProfit = 0,
+        int PlayerTotalStars = 0);
     public sealed record StagesResponse(List<StageItem> Stages);
+
+    // DTO Record สำหรับ Stage Config Detail (GET /api/v1/stages/{stageId}/config)
+    public sealed record StageConfigDetailResponse(
+        string StageId,
+        string StageName,
+        int ConfigVersion,
+        int RequiredUnlockStars,
+        decimal TargetSalesAmount,
+        int DurationSeconds,
+        int MaxTableCapacity,
+        int DeliveryQueueLimit,
+        decimal RawMaterialCostRate,
+        string RulesetKey,
+        List<string> ActiveChaosMechanics,
+        string ChaosConfig,
+        string PlayerStatus = "LOCKED",
+        bool IsUnlocked = false,
+        int BestStars = 0,
+        int TotalStarsEarned = 0,
+        decimal BestNetProfit = 0,
+        int PlayerTotalStars = 0);
 
     // DTO Records สำหรับ Energy Refill
     public sealed record EnergyRefillRequest(

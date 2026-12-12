@@ -778,6 +778,7 @@ public sealed class GameDbContext(DbContextOptions<GameDbContext> options)
         ConfigureRecord<PlayerIngredient>(builder, "PlayerIngredients", "PlayerIngredient", "4", "ACTIVE");
         builder.Entity<PlayerIngredient>(entity =>
         {
+            entity.Property(row => row.ItemKey).HasMaxLength(64).IsRequired();
             entity.HasIndex(row => new { row.PlayerPK, row.IngredientPK }).IsUnique();
             entity.HasOne<ApplicationUser>()
                 .WithMany()
