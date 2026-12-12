@@ -40,6 +40,12 @@ public sealed class GameDbContext(DbContextOptions<GameDbContext> options)
     // เพิ่ม DbSet สำหรับ Player Inventory
     public DbSet<Ingredient> Ingredients => Set<Ingredient>();
     public DbSet<PlayerIngredient> PlayerIngredients => Set<PlayerIngredient>();
+    public DbSet<MenuRecipe> MenuRecipes => Set<MenuRecipe>();
+    public DbSet<MenuRecipeIngredient> MenuRecipeIngredients => Set<MenuRecipeIngredient>();
+    public DbSet<AttributeDefinition> Attributes => Set<AttributeDefinition>();
+    public DbSet<PlayerAttribute> PlayerAttributes => Set<PlayerAttribute>();
+    public DbSet<SabotageCardAttributeMod> SabotageCardAttributeMods => Set<SabotageCardAttributeMod>();
+    public DbSet<RunCardInstance> RunCardInstances => Set<RunCardInstance>();
     public DbSet<PlayerCosmetic> PlayerCosmetics => Set<PlayerCosmetic>();
 
     public DbSet<GameEvent> GameEvents => Set<GameEvent>();
@@ -97,6 +103,8 @@ public sealed class GameDbContext(DbContextOptions<GameDbContext> options)
         ConfigureGameConfig(builder);
         ConfigureCustomerTable(builder);
         ConfigureGameConstant(builder);
+        ConfigureMenuRecipes(builder);
+        ConfigurePlayerAttributes(builder);
 
         builder.Entity<PlayerUpgrade>()
         .HasOne(pu => pu.Upgrade)
@@ -827,6 +835,90 @@ public sealed class GameDbContext(DbContextOptions<GameDbContext> options)
             .OnDelete(DeleteBehavior.Restrict);
         entity.HasOne<ApplicationUser>().WithMany().HasForeignKey("UpdatedBy")
             .OnDelete(DeleteBehavior.Restrict);
+    }
+
+    private static void ConfigurePlayerAttributes(ModelBuilder builder)
+    {
+        ConfigureRecord<AttributeDefinition>(builder, "Attributes", "Attribute", "C", "ACTIVE", "INACTIVE");
+        builder.Entity<AttributeDefinition>(entity =>
+        {
+            entity.Property(row => row.AttributeKey).HasMaxLength(64).IsRequired();
+            entity.Property(row => row.DisplayName).HasMaxLength(160).IsRequired();
+            entity.Property(row => row.AttributeGroup).HasMaxLength(16).IsRequired();
+            entity.Property(row => row.ValueType).HasMaxLength(16).IsRequired();
+            entity.Property(row => row.BaseValue).HasPrecision(12, 2);
+            entity.Property(row => row.GrowthPerLevel).HasPrecision(12, 2);
+            entity.Property(row => row.MinValue).HasPrecision(12, 2);
+            entity.Property(row => row.MaxValue).HasPrecision(12, 2);
+            entity.Property(row => row.LevelUpCost).HasPrecision(20, 4);
+            entity.HasIndex(row => row.AttributeKey).IsUnique();
+        });
+
+        ConfigureRecord<PlayerAttribute>(builder, "PlayerAttributes", "PlayerAttribute", "D", "ACTIVE", "INACTIVE");
+        builder.Entity<PlayerAttribute>(entity =>
+        {
+            entity.Property(row => row.AttributeKey).HasMaxLength(64).IsRequired();
+            entity.HasIndex(row => new { row.PlayerPK, row.AttributePK }).IsUnique();
+            entity.HasOne<ApplicationUser>()
+                .WithMany()
+                .HasForeignKey(row => row.PlayerPK)
+                .OnDelete(DeleteBehavior.Restrict);
+            entity.HasOne(row => row.Attribute)
+                .WithMany()
+                .HasForeignKey(row => row.AttributePK)
+                .HasPrincipalKey(a => a.PK)
+                .OnDelete(DeleteBehavior.Restrict);
+        });
+
+        ConfigureRecord<SabotageCardAttributeMod>(builder, "SabotageCardAttributeMods", "SabotageCardAttributeMod", "E", "ACTIVE", "INACTIVE");
+        builder.Entity<SabotageCardAttributeMod>(entity =>
+        {
+            entity.Property(row => row.AttributeKey).HasMaxLength(64).IsRequired();
+            entity.Property(row => row.ModType).HasMaxLength(16).IsRequired();
+            entity.Property(row => row.Value).HasPrecision(12, 2);
+            entity.HasIndex(row => new { row.SabotageCardPK, row.AttributePK, row.ModType }).IsUnique();
+            entity.HasOne<SabotageCard>().WithMany().HasForeignKey(row => row.SabotageCardPK)
+                .OnDelete(DeleteBehavior.Restrict);
+            entity.HasOne<AttributeDefinition>().WithMany().HasForeignKey(row => row.AttributePK)
+                .HasPrincipalKey(a => a.PK)
+                .OnDelete(DeleteBehavior.Restrict);
+        });
+
+        ConfigureRecord<RunCardInstance>(builder, "RunCardInstances", "RunCardInstance", "F", "ACTIVE", "REMOVED");
+        builder.Entity<RunCardInstance>(entity =>
+        {
+            entity.HasIndex(row => row.SessionPK);
+            entity.HasOne<GameSession>().WithMany().HasForeignKey(row => row.SessionPK)
+                .OnDelete(DeleteBehavior.Restrict);
+            entity.HasOne<SabotageCard>().WithMany().HasForeignKey(row => row.SabotageCardPK)
+                .OnDelete(DeleteBehavior.Restrict);
+            entity.HasOne<ApplicationUser>().WithMany().HasForeignKey(row => row.PlayedByUserPK)
+                .OnDelete(DeleteBehavior.Restrict);
+        });
+    }
+
+    private static void ConfigureMenuRecipes(ModelBuilder builder)
+    {
+        ConfigureRecord<MenuRecipe>(builder, "MenuRecipes", "MenuRecipe", "A", "ACTIVE", "INACTIVE");
+        builder.Entity<MenuRecipe>(entity =>
+        {
+            entity.Property(row => row.MenuKey).HasMaxLength(64).IsRequired();
+            entity.Property(row => row.DisplayName).HasMaxLength(160).IsRequired();
+            entity.Property(row => row.IsActive).HasDefaultValue(true);
+            entity.HasIndex(row => row.MenuKey).IsUnique();
+        });
+
+        ConfigureRecord<MenuRecipeIngredient>(builder, "MenuRecipeIngredients", "MenuIng", "B", "ACTIVE", "INACTIVE");
+        builder.Entity<MenuRecipeIngredient>(entity =>
+        {
+            entity.Property(row => row.ItemKey).HasMaxLength(64).IsRequired();
+            entity.HasIndex(row => new { row.MenuRecipePK, row.IngredientPK }).IsUnique();
+            entity.HasOne<MenuRecipe>().WithMany().HasForeignKey(row => row.MenuRecipePK)
+                .OnDelete(DeleteBehavior.Restrict);
+            entity.HasOne<Ingredient>().WithMany().HasForeignKey(row => row.IngredientPK)
+                .HasPrincipalKey(i => i.PK)
+                .OnDelete(DeleteBehavior.Restrict);
+        });
     }
 
     private static void ConfigureGameConfig(ModelBuilder builder)

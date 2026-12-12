@@ -126,6 +126,9 @@ public sealed class GameConfigController(
             };
         }
 
+        // สูตรประจำเมนู — โหลดแบบปลอดภัย: ถ้าตารางยังไม่ถูกสร้างให้คืน list ว่าง (frontend fallback เป็นสูตรสุ่มเดิม)
+        var menuRecipes = await LoadMenuRecipesAsync(cancellationToken);
+
         // ถ้ายังไม่มี config ให้ใช้ค่าเริ่มต้น
         var config = new GameConfigResponse(
             Version: dbConfig?.Version ?? "1.0.0",
@@ -166,7 +169,8 @@ public sealed class GameConfigController(
             UrgentSlotBase: dbConfig?.UrgentSlotBase ?? 1,
             UrgentSlotIntervalSec: dbConfig?.UrgentSlotIntervalSec ?? 10,
             Tables: tables,
-            DiceRounds: diceRounds);
+            DiceRounds: diceRounds,
+            MenuRecipes: menuRecipes);
 
          logger.LogInformation(
             ConfigLoadedEvent,
@@ -174,6 +178,40 @@ public sealed class GameConfigController(
             userId);
 
         return Ok(config);
+    }
+
+    private async Task<List<MenuRecipeItem>> LoadMenuRecipesAsync(CancellationToken cancellationToken)
+    {
+        try
+        {
+            var recipes = await database.MenuRecipes
+                .AsNoTracking()
+                .Where(r => r.Status == "ACTIVE" && r.IsActive)
+                .OrderBy(r => r.SortOrder)
+                .ToListAsync(cancellationToken);
+            if (recipes.Count == 0) return new List<MenuRecipeItem>();
+
+            var recipeIds = recipes.Select(r => r.PK).ToList();
+            var lines = await database.MenuRecipeIngredients
+                .AsNoTracking()
+                .Where(l => l.Status == "ACTIVE" && l.Quantity > 0 && recipeIds.Contains(l.MenuRecipePK))
+                .ToListAsync(cancellationToken);
+
+            var linesByRecipe = lines.GroupBy(l => l.MenuRecipePK)
+                .ToDictionary(g => g.Key, g => g.ToList());
+
+            return recipes.Select(r => new MenuRecipeItem(
+                MenuKey: r.MenuKey,
+                Dish: r.DisplayName,
+                Ingredients: linesByRecipe.TryGetValue(r.PK, out var recipeLines)
+                    ? recipeLines.Select(l => new MenuRecipeIngredientItem(l.ItemKey, l.Quantity)).ToList()
+                    : new List<MenuRecipeIngredientItem>())).ToList();
+        }
+        catch (Exception ex)
+        {
+            logger.LogWarning(ex, "Failed to load menu recipes — returning empty recipes.");
+            return new List<MenuRecipeItem>();
+        }
     }
 
     /// <summary>
@@ -195,6 +233,16 @@ public sealed class GameConfigController(
         int[] Dice,
         int? Total,
         int? Delta);
+
+    /// <summary>
+    /// สูตรประจำเมนู (1 เมนู -> หลายวัตถุดิบ/จำนวนช้อน)
+    /// </summary>
+    public sealed record MenuRecipeIngredientItem(string ItemKey, int Quantity);
+
+    public sealed record MenuRecipeItem(
+        string MenuKey,
+        string Dish,
+        List<MenuRecipeIngredientItem> Ingredients);
 
     /// <summary>
     /// ข้อมูล Game Configuration ส่งกลับให้ Client
@@ -238,5 +286,6 @@ public sealed class GameConfigController(
         int UrgentSlotBase,
         int UrgentSlotIntervalSec,
         List<TableConfig> Tables,
-        List<DiceRoundConfig> DiceRounds);
+        List<DiceRoundConfig> DiceRounds,
+        List<MenuRecipeItem>? MenuRecipes = null);
 }

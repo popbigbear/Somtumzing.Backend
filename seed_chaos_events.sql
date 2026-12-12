@@ -13,7 +13,7 @@ VALUES (
     15.000,
     '["move_shop","pay_fee"]'::jsonb,
     '{"coins":-100,"reputation":-5}'::jsonb,
-    '{"customer_patience":0.7}'::jsonb,
+    '{"customer_patience":0.7,"sabotageCardKey":"tessakit_move"}'::jsonb,
     'DEFAULT',
     NOW(), NOW()
 ) ON CONFLICT DO NOTHING;
@@ -43,7 +43,7 @@ VALUES (
     8.000,
     '["serve_fast","give_discount"]'::jsonb,
     '{"coins":-30,"reputation":-3}'::jsonb,
-    '{"coin_multiplier":2}'::jsonb,
+    '{"coin_multiplier":2,"sabotageCardKey":"rush_hour"}'::jsonb,
     'DEFAULT',
     NOW(), NOW()
 ) ON CONFLICT DO NOTHING;
@@ -58,7 +58,7 @@ VALUES (
     20.000,
     '["go_market","use_substitute"]'::jsonb,
     '{"coins":-40,"reputation":-5}'::jsonb,
-    '{"serve_speed":0.5}'::jsonb,
+    '{"serve_speed":0.5,"sabotageCardKey":"delivery_delay"}'::jsonb,
     'DEFAULT',
     NOW(), NOW()
 ) ON CONFLICT DO NOTHING;
@@ -73,7 +73,7 @@ VALUES (
     12.000,
     '["use_generator","wait"]'::jsonb,
     '{"coins":-60,"energy":-2}'::jsonb,
-    '{"customer_patience":0.5}'::jsonb,
+    '{"customer_patience":0.5,"sabotageCardKey":"power_flicker"}'::jsonb,
     'DEFAULT',
     NOW(), NOW()
 ) ON CONFLICT DO NOTHING;
@@ -88,7 +88,7 @@ VALUES (
     15.000,
     '["show_license","clean_fast"]'::jsonb,
     '{"coins":-80,"reputation":-10}'::jsonb,
-    '{"coin_multiplier":1.5}'::jsonb,
+    '{"coin_multiplier":1.5,"sabotageCardKey":"health_inspection"}'::jsonb,
     'DEFAULT',
     NOW(), NOW()
 ) ON CONFLICT DO NOTHING;
@@ -118,7 +118,7 @@ VALUES (
     10.000,
     '["offer_delivery","close_early"]'::jsonb,
     '{"coins":-30,"reputation":-2}'::jsonb,
-    '{"customer_spawn_rate":0.5}'::jsonb,
+    '{"customer_spawn_rate":0.5,"sabotageCardKey":"sudden_rain"}'::jsonb,
     'DEFAULT',
     NOW(), NOW()
 ) ON CONFLICT DO NOTHING;

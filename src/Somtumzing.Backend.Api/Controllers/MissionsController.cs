@@ -36,7 +36,7 @@ public sealed class MissionsController(
                 UpdatedDate = DateTimeOffset.UtcNow
             };
             database.Wallets.Add(wallet);
-            await database.SaveChangesAsync(cancellationToken); // Save to get wallet.PK
+            // ไม่ flush ตรงนี้: wallet.PK สร้างฝั่ง client แล้ว ให้ caller เป็นผู้ SaveChanges ครั้งเดียวพร้อมธุรกรรมอื่น
             
             // Record initial wallet creation transaction
             var initTx = new WalletTransaction

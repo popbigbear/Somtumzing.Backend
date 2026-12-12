@@ -50,7 +50,7 @@ public sealed class GameController(
                 UpdatedDate = DateTimeOffset.UtcNow
             };
             database.Wallets.Add(wallet);
-            await database.SaveChangesAsync(cancellationToken); // Save to get wallet.PK
+            // ไม่ flush ตรงนี้: wallet.PK สร้างฝั่ง client แล้ว ให้ caller เป็นผู้ SaveChanges ครั้งเดียวพร้อมธุรกรรมอื่น
             
             // Record initial wallet creation transaction
             var initTx = new WalletTransaction
@@ -925,7 +925,8 @@ public sealed class GameController(
             DurationSeconds: stageConfig.DurationSeconds,
             TargetSalesAmount: stageConfig.TargetSalesAmount ?? 0,
             MaxTableCapacity: stageConfig.MaxTableCapacity,
-            DeliveryQueueLimit: stageConfig.DeliveryQueueLimit));
+            DeliveryQueueLimit: stageConfig.DeliveryQueueLimit,
+            Attributes: await ComputeEffectiveAttributesAsync(userId.Value, session.PK, cancellationToken)));
     }
 
     // ==========================================
@@ -1022,8 +1023,21 @@ public sealed class GameController(
 
             if (!useReportedUsage)
             {
-                // โหมดเดิม: ทุกวัตถุดิบที่มีต้องไม่ต่ำกว่า TotalServed
-                foreach (var playerIng in ownedIngredients)
+                // โหมดเดิม: หักเฉพาะวัตถุดิบพื้นฐาน (basic) ต่อจำนวนที่เสิร์ฟ — premium/special ไม่ถูกหักโดยอัตโนมัติ
+                var basicOwned = ownedIngredients
+                    .Where(pi => string.Equals(pi.Ingredient?.Category, "basic", StringComparison.OrdinalIgnoreCase))
+                    .ToList();
+                if (request.TotalServed > 0 && basicOwned.Count == 0)
+                {
+                    return Conflict(new ProblemDetails
+                    {
+                        Type = "https://tools.ietf.org/html/rfc7807",
+                        Title = "Insufficient Ingredients",
+                        Status = StatusCodes.Status409Conflict,
+                        Detail = "ไม่มีวัตถุดิบพื้นฐานในคลัง"
+                    });
+                }
+                foreach (var playerIng in basicOwned)
                 {
                     if (playerIng.Quantity < request.TotalServed)
                     {
@@ -1166,7 +1180,7 @@ public sealed class GameController(
             user.BestScore = request.Score;
         }
 
-        // 🍽️ หักวัตถุดิบ — โหมดใช้จริง: หักตามจำนวนที่รายงานต่อ ItemKey, โหมดเดิม: หัก TotalServed ทุกตัวที่มี
+        // 🍽️ หักวัตถุดิบ — โหมดใช้จริง: หักตามจำนวนที่รายงานต่อ ItemKey, โหมดเดิม: หัก TotalServed จากวัตถุดิบพื้นฐาน (basic) เท่านั้น
         var consumedIngredients = new Dictionary<string, int>();
         if (useReportedUsage && reportedUsage is not null)
         {
@@ -1184,7 +1198,9 @@ public sealed class GameController(
         }
         else
         {
-            foreach (var playerIng in ownedIngredients)
+            // โหมดเดิม: หักเฉพาะวัตถุดิบพื้นฐาน (basic) — ต้องตรงกับที่ตรวจด้านบน
+            foreach (var playerIng in ownedIngredients
+                .Where(pi => string.Equals(pi.Ingredient?.Category, "basic", StringComparison.OrdinalIgnoreCase)))
             {
                 playerIng.Quantity -= request.TotalServed;
                 playerIng.UpdatedDate = DateTimeOffset.UtcNow;
@@ -2161,6 +2177,42 @@ public sealed class GameController(
         }
     }
 
+    // สูตรประจำเมนู (MenuRecipes) — ตารางอาจยังไม่ถูกสร้างใน DB ที่ยังไม่ได้รัน migrations/create_menu_recipes.sql
+    // ถ้าโหลดไม่ได้ให้คืน list ว่าง เพื่อไม่ให้ endpoint ด่านพัง (frontend จะ fallback เป็นสูตรสุ่มเดิม)
+    private async Task<List<MenuRecipeItem>> LoadMenuRecipesAsync(CancellationToken cancellationToken)
+    {
+        try
+        {
+            var recipes = await database.MenuRecipes
+                .AsNoTracking()
+                .Where(r => r.Status == "ACTIVE" && r.IsActive)
+                .OrderBy(r => r.SortOrder)
+                .ToListAsync(cancellationToken);
+            if (recipes.Count == 0) return new List<MenuRecipeItem>();
+
+            var recipeIds = recipes.Select(r => r.PK).ToList();
+            var lines = await database.MenuRecipeIngredients
+                .AsNoTracking()
+                .Where(l => l.Status == "ACTIVE" && l.Quantity > 0 && recipeIds.Contains(l.MenuRecipePK))
+                .ToListAsync(cancellationToken);
+
+            var linesByRecipe = lines.GroupBy(l => l.MenuRecipePK)
+                .ToDictionary(g => g.Key, g => g.ToList());
+
+            return recipes.Select(r => new MenuRecipeItem(
+                MenuKey: r.MenuKey,
+                Dish: r.DisplayName,
+                Ingredients: linesByRecipe.TryGetValue(r.PK, out var recipeLines)
+                    ? recipeLines.Select(l => new MenuRecipeIngredientItem(l.ItemKey, l.Quantity)).ToList()
+                    : new List<MenuRecipeIngredientItem>())).ToList();
+        }
+        catch (Exception ex)
+        {
+            logger.LogWarning(ex, "Failed to load menu recipes — returning empty recipes.");
+            return new List<MenuRecipeItem>();
+        }
+    }
+
     // ==========================================
     // GET /api/v1/stages/{stageId}/config (ดึงคอนฟิกด่าน)
     // ==========================================
@@ -2274,6 +2326,8 @@ public sealed class GameController(
 
             var isUnlocked = progress != null ? progress.Status != "LOCKED" : totalPlayerStars >= stage.RequiredUnlockStars;
 
+            var menuRecipes = await LoadMenuRecipesAsync(cancellationToken);
+
             var response = new StageConfigDetailResponse(
                 StageId: stage.StageKey,
                 StageName: stage.DisplayName,
@@ -2292,7 +2346,8 @@ public sealed class GameController(
                 BestStars: progress?.BestStars ?? 0,
                 TotalStarsEarned: progress?.TotalStars ?? 0,
                 BestNetProfit: progress?.BestNetProfit ?? 0,
-                PlayerTotalStars: totalPlayerStars);
+                PlayerTotalStars: totalPlayerStars,
+                MenuRecipes: menuRecipes);
 
             return Ok(response);
         }
@@ -2300,6 +2355,476 @@ public sealed class GameController(
         {
             logger.LogError(ex, "Error fetching stage config for stage {StageId}.", stageId);
             return StatusCode(500, new ProblemDetails { Title = "Backend Error", Detail = "Failed to load stage config." });
+        }
+    }
+
+    // ดึงเลเวล attribute ของผู้เล่น (lazy-init เลเวล 1 ให้ตัวที่ยังไม่มี) คืน dict AttributePK -> Level
+    private async Task<Dictionary<Guid, int>> LoadPlayerAttributeLevelsAsync(Guid userId, List<AttributeDefinition> masters, CancellationToken cancellationToken)
+    {
+        var rows = await database.PlayerAttributes
+            .Where(p => p.PlayerPK == userId)
+            .ToListAsync(cancellationToken);
+
+        var owned = rows.Select(p => p.AttributePK).ToHashSet();
+        var missing = masters.Where(m => !owned.Contains(m.PK)).ToList();
+        if (missing.Count > 0)
+        {
+            var created = missing.Select(m => new PlayerAttribute
+            {
+                PK = Guid.NewGuid(),
+                Code = $"PAT_{Guid.NewGuid():N}".Substring(0, 16),
+                PlayerPK = userId,
+                AttributePK = m.PK,
+                AttributeKey = m.AttributeKey,
+                Level = 1,
+                Status = "ACTIVE",
+                CreatedDate = DateTimeOffset.UtcNow,
+                UpdatedDate = DateTimeOffset.UtcNow
+            }).ToList();
+
+            database.PlayerAttributes.AddRange(created);
+            await database.SaveChangesAsync(cancellationToken);
+            rows.AddRange(created);
+        }
+
+        return rows.ToDictionary(p => p.AttributePK, p => p.Level);
+    }
+
+    // คำนวณ Effective Attributes: ค่าถาวรจากเลเวล บวก mods ของการ์ดที่ยัง Active ในรันนี้ (ถ้าระบุ session)
+    private async Task<List<EffectiveAttributeItem>> ComputeEffectiveAttributesAsync(Guid userId, Guid? sessionPk, CancellationToken cancellationToken)
+    {
+        var masters = await database.Attributes
+            .AsNoTracking()
+            .Where(a => a.Status == "ACTIVE")
+            .OrderBy(a => a.SortOrder)
+            .ToListAsync(cancellationToken);
+
+        if (masters.Count == 0) return new List<EffectiveAttributeItem>();
+
+        var levels = await LoadPlayerAttributeLevelsAsync(userId, masters, cancellationToken);
+        var masterByKey = masters.ToDictionary(m => m.AttributeKey, m => m, StringComparer.OrdinalIgnoreCase);
+
+        var percentMods = new Dictionary<Guid, decimal>();
+        var flatMods = new Dictionary<Guid, decimal>();
+
+        if (sessionPk.HasValue)
+        {
+            var now = DateTimeOffset.UtcNow;
+            var instances = await database.RunCardInstances
+                .AsNoTracking()
+                .Where(i => i.SessionPK == sessionPk.Value && i.Status == "ACTIVE" && (i.ExpiresAt == null || i.ExpiresAt > now))
+                .ToListAsync(cancellationToken);
+
+            foreach (var instance in instances)
+            {
+                // ใช้ EffectSnapshot ณ เวลาที่เล่นการ์ด (แก้ master ทีหลังไม่กระทบรันที่กำลังเล่น)
+                try
+                {
+                    using var doc = JsonDocument.Parse(string.IsNullOrWhiteSpace(instance.EffectSnapshot) ? "[]" : instance.EffectSnapshot);
+                    if (doc.RootElement.ValueKind != JsonValueKind.Array) continue;
+                    foreach (var mod in doc.RootElement.EnumerateArray())
+                    {
+                        var key = mod.TryGetProperty("attributeKey", out var k) ? k.GetString() : null;
+                        if (key == null || !masterByKey.TryGetValue(key, out var master)) continue;
+                        var type = mod.TryGetProperty("modType", out var t) ? t.GetString() : null;
+                        var value = mod.TryGetProperty("value", out var v) ? v.GetDecimal() : 0m;
+                        if (type == "PERCENT") percentMods[master.PK] = percentMods.GetValueOrDefault(master.PK) + value;
+                        else if (type == "FLAT") flatMods[master.PK] = flatMods.GetValueOrDefault(master.PK) + value;
+                    }
+                }
+                catch (JsonException)
+                {
+                    // Snapshot เสียหาย - ข้าม instance นี้
+                }
+            }
+        }
+
+        // Effective = clamp(Permanent x (1 + sum(PercentMods)/100) + sum(FlatMods), Min, Max)
+        return masters.Select(m =>
+        {
+            var level = levels.GetValueOrDefault(m.PK, 1);
+            var permanent = m.BaseValue + (level - 1) * m.GrowthPerLevel;
+            var effective = permanent * (1 + percentMods.GetValueOrDefault(m.PK) / 100m) + flatMods.GetValueOrDefault(m.PK);
+            effective = Math.Clamp(effective, m.MinValue, m.MaxValue);
+            return new EffectiveAttributeItem(m.AttributeKey, m.AttributeGroup, Math.Round(effective, 2));
+        }).ToList();
+    }
+
+    private static List<string> ParseCounteredCardKeys(string? effectConfig)
+    {
+        var result = new List<string>();
+        if (string.IsNullOrWhiteSpace(effectConfig)) return result;
+        try
+        {
+            using var doc = JsonDocument.Parse(effectConfig);
+            if (doc.RootElement.TryGetProperty("counters", out var counters) && counters.ValueKind == JsonValueKind.Array)
+            {
+                foreach (var item in counters.EnumerateArray())
+                {
+                    var key = item.GetString();
+                    if (!string.IsNullOrWhiteSpace(key)) result.Add(key);
+                }
+            }
+        }
+        catch (JsonException)
+        {
+            // EffectConfig ไม่ใช่ JSON ที่ถูกต้อง - ไม่มี counter
+        }
+        return result;
+    }
+
+    // อ่าน sabotageCardKey จาก ActiveEffects ของ ChaosEventDefinition (mapping chaos -> การ์ด debuff)
+    private static string? ParseSabotageCardKey(string? activeEffects)
+    {
+        if (string.IsNullOrWhiteSpace(activeEffects)) return null;
+        try
+        {
+            using var doc = JsonDocument.Parse(activeEffects);
+            if (doc.RootElement.TryGetProperty("sabotageCardKey", out var key))
+            {
+                var value = key.GetString();
+                return string.IsNullOrWhiteSpace(value) ? null : value;
+            }
+        }
+        catch (JsonException)
+        {
+            // ActiveEffects ไม่ใช่ JSON ที่ถูกต้อง - ไม่มี mapping
+        }
+        return null;
+    }
+
+    // ==========================================
+    // GET /api/v1/attributes (attribute รถเข็น/ตัวละคร ของผู้เล่น)
+    // ==========================================
+    [HttpGet("attributes")]
+    [ProducesResponseType(typeof(PlayerAttributesResponse), StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType(StatusCodes.Status403Forbidden)]
+    [ProducesResponseType(StatusCodes.Status500InternalServerError)]
+    public async Task<ActionResult<PlayerAttributesResponse>> GetPlayerAttributes(CancellationToken cancellationToken)
+    {
+        try
+        {
+            var userId = GetCurrentUserId();
+            if (userId == null) return UnauthorizedProblem();
+
+            var user = await database.Users.SingleOrDefaultAsync(u => u.Id == userId.Value, cancellationToken);
+            if (user is null) return UnauthorizedProblem();
+            if (user.IsSuspended) return ForbiddenProblem();
+
+            // 1. Master attributes ที่เปิดใช้งาน
+            var masters = await database.Attributes
+                .AsNoTracking()
+                .Where(a => a.Status == "ACTIVE")
+                .OrderBy(a => a.SortOrder)
+                .ToListAsync(cancellationToken);
+
+            // 2. เลเวลของผู้เล่น (lazy-init เลเวล 1 ให้ตัวที่ยังไม่มี)
+            var levelByAttributePk = await LoadPlayerAttributeLevelsAsync(userId.Value, masters, cancellationToken);
+
+            // PermanentValue = BaseValue + (Level - 1) x GrowthPerLevel
+            var items = masters.Select(m =>
+            {
+                var level = levelByAttributePk.GetValueOrDefault(m.PK, 1);
+                return new PlayerAttributeItem(
+                    AttributeKey: m.AttributeKey,
+                    DisplayName: m.DisplayName,
+                    Description: m.Description,
+                    Group: m.AttributeGroup,
+                    ValueType: m.ValueType,
+                    Level: level,
+                    MaxLevel: m.MaxLevel,
+                    Value: m.BaseValue + (level - 1) * m.GrowthPerLevel,
+                    BaseValue: m.BaseValue,
+                    GrowthPerLevel: m.GrowthPerLevel,
+                    ImageUrl: m.ImageUrl);
+            }).ToList();
+
+            return Ok(new PlayerAttributesResponse(items));
+        }
+        catch (Exception ex)
+        {
+            logger.LogError(ex, "Error fetching player attributes.");
+            return StatusCode(500, new ProblemDetails { Title = "Backend Error", Detail = "Failed to load player attributes." });
+        }
+    }
+
+    // ==========================================
+    // POST /api/v1/runs/{runId}/cards/{cardKey}/play (ใช้การ์ดกลางรัน)
+    // ==========================================
+    [HttpPost("runs/{runId}/cards/{cardKey}/play")]
+    [ProducesResponseType(typeof(PlayCardResponse), StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType(StatusCodes.Status403Forbidden)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    [ProducesResponseType(StatusCodes.Status409Conflict)]
+    public async Task<ActionResult<PlayCardResponse>> PlayCard(
+        string runId,
+        string cardKey,
+        CancellationToken cancellationToken)
+    {
+        try
+        {
+            var userId = GetCurrentUserId();
+            if (userId == null) return UnauthorizedProblem();
+
+            var user = await database.Users.SingleOrDefaultAsync(u => u.Id == userId.Value, cancellationToken);
+            if (user is null) return UnauthorizedProblem();
+            if (user.IsSuspended) return ForbiddenProblem();
+            await RecoverEnergyAsync(user, cancellationToken);
+
+            var session = await database.GameSessions
+                .SingleOrDefaultAsync(s => (s.PK.ToString() == runId || s.Code == runId) && s.UserPK == userId.Value, cancellationToken);
+            if (session is null)
+            {
+                return NotFound(new ProblemDetails
+                {
+                    Type = "https://tools.ietf.org/html/rfc7807",
+                    Title = "Run Not Found",
+                    Status = StatusCodes.Status404NotFound,
+                    Detail = $"ไม่พบรัน '{runId}'."
+                });
+            }
+            if (session.Status != "ACTIVE")
+            {
+                return Conflict(new ProblemDetails
+                {
+                    Type = "https://tools.ietf.org/html/rfc7807",
+                    Title = "Run Not Active",
+                    Status = StatusCodes.Status409Conflict,
+                    Detail = "รันนี้จบไปแล้ว ไม่สามารถใช้การ์ดได้."
+                });
+            }
+
+            // หา SabotageCard (ถ้ามีหลาย ruleset ใช้ CardKey เดียวกัน ให้เลือก DEFAULT ก่อน)
+            var card = await database.SabotageCards
+                .AsNoTracking()
+                .Where(c => c.CardKey == cardKey && c.Status == "PUBLISHED")
+                .OrderBy(c => c.RulesetKey == "DEFAULT" ? 0 : 1)
+                .FirstOrDefaultAsync(cancellationToken);
+            if (card is null)
+            {
+                return NotFound(new ProblemDetails
+                {
+                    Type = "https://tools.ietf.org/html/rfc7807",
+                    Title = "Card Not Found",
+                    Status = StatusCodes.Status404NotFound,
+                    Detail = $"ไม่พบการ์ด '{cardKey}'."
+                });
+            }
+
+            var isCounterCard = string.Equals(card.Kind, "counter", StringComparison.OrdinalIgnoreCase);
+
+            // การ์ดเล่นแล้วจบชีวิตในรันนั้น: ใบเดียวกันเล่นซ้ำไม่ได้แม้ effect หมดอายุไปแล้ว (ยกเว้นการ์ด counter)
+            if (!isCounterCard)
+            {
+                var alreadyPlayed = await database.RunCardInstances
+                    .AsNoTracking()
+                    .AnyAsync(i => i.SessionPK == session.PK && i.SabotageCardPK == card.PK && i.Status == "ACTIVE", cancellationToken);
+                if (alreadyPlayed)
+                {
+                    return Conflict(new ProblemDetails
+                    {
+                        Type = "https://tools.ietf.org/html/rfc7807",
+                        Title = "Card Already Used",
+                        Status = StatusCodes.Status409Conflict,
+                        Detail = $"การ์ด '{card.DisplayName}' ถูกใช้ไปแล้วในรันนี้."
+                    });
+                }
+            }
+
+            // หัก Energy ตาม EnergyCostPct ของการ์ด: cost = ceil(EnergyCostPct x MaxEnergy) — ไม่พอคืน 409 โดยไม่บันทึกอะไร
+            var energyCost = (int)Math.Ceiling(card.EnergyCostPct * MaxEnergy);
+            if (energyCost > 0 && user.Energy < energyCost)
+            {
+                return Conflict(new ProblemDetails
+                {
+                    Type = "https://tools.ietf.org/html/rfc7807",
+                    Title = "Insufficient Energy",
+                    Status = StatusCodes.Status409Conflict,
+                    Detail = $"พลังงานไม่พอสำหรับใช้การ์ดนี้ (ต้องการ {energyCost} มี {user.Energy})"
+                });
+            }
+
+            var now = DateTimeOffset.UtcNow;
+
+            // การ์ด counter: ล้าง debuff ของการ์ดที่มัน counter อยู่ (instance -> REMOVED)
+            if (isCounterCard)
+            {
+                var counteredKeys = ParseCounteredCardKeys(card.EffectConfig);
+                if (counteredKeys.Count > 0)
+                {
+                    var counteredPks = await database.SabotageCards
+                        .AsNoTracking()
+                        .Where(c => counteredKeys.Contains(c.CardKey))
+                        .Select(c => c.PK)
+                        .ToListAsync(cancellationToken);
+
+                    var toRemove = await database.RunCardInstances
+                        .Where(i => i.SessionPK == session.PK && i.Status == "ACTIVE" && counteredPks.Contains(i.SabotageCardPK))
+                        .ToListAsync(cancellationToken);
+                    foreach (var inst in toRemove)
+                    {
+                        inst.Status = "REMOVED";
+                        inst.UpdatedDate = now;
+                    }
+                }
+            }
+
+            // Snapshot mods ณ เวลาที่เล่น (กัน master เปลี่ยนทีหลังแล้วกระทบรันนี้)
+            var mods = await database.SabotageCardAttributeMods
+                .AsNoTracking()
+                .Where(m => m.SabotageCardPK == card.PK && m.Status == "ACTIVE")
+                .ToListAsync(cancellationToken);
+            var snapshot = JsonSerializer.Serialize(mods.Select(m => new { attributeKey = m.AttributeKey, modType = m.ModType, value = m.Value }));
+
+            var instance = new RunCardInstance
+            {
+                PK = Guid.NewGuid(),
+                Code = $"RCI_{Guid.NewGuid():N}".Substring(0, 16),
+                Status = "ACTIVE",
+                SessionPK = session.PK,
+                SabotageCardPK = card.PK,
+                PlayedByUserPK = userId.Value,
+                PlayedAt = now,
+                ExpiresAt = card.EffectDurationSeconds > 0 ? now.AddSeconds((double)card.EffectDurationSeconds) : null,
+                EffectSnapshot = snapshot,
+                CreatedDate = now,
+                UpdatedDate = now
+            };
+            if (energyCost > 0)
+            {
+                user.Energy -= energyCost;
+                user.UpdatedDate = now;
+            }
+            database.RunCardInstances.Add(instance);
+            await database.SaveChangesAsync(cancellationToken);
+
+            var attributes = await ComputeEffectiveAttributesAsync(userId.Value, session.PK, cancellationToken);
+
+            logger.LogInformation(GameEvent, "Player {PlayerId} played card {CardKey} in run {RunId} (instance {InstanceId}, expires {ExpiresAt})",
+                userId, card.CardKey, runId, instance.PK, instance.ExpiresAt);
+
+            return Ok(new PlayCardResponse(
+                RunId: session.PK.ToString(),
+                CardKey: card.CardKey,
+                CardName: card.DisplayName,
+                ExpiresAt: instance.ExpiresAt,
+                EnergyCost: energyCost,
+                RemainingEnergy: user.Energy,
+                Attributes: attributes));
+        }
+        catch (Exception ex)
+        {
+            logger.LogError(ex, "Error playing card {CardKey} in run {RunId}.", cardKey, runId);
+            return StatusCode(500, new ProblemDetails { Title = "Backend Error", Detail = "Failed to play card." });
+        }
+    }
+
+    // ==========================================
+    // POST /api/v1/attributes/{attributeKey}/levelup (อัปเลเวล attribute ถาวร)
+    // ==========================================
+    [HttpPost("attributes/{attributeKey}/levelup")]
+    [ProducesResponseType(typeof(LevelUpAttributeResponse), StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType(StatusCodes.Status403Forbidden)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    [ProducesResponseType(StatusCodes.Status409Conflict)]
+    public async Task<ActionResult<LevelUpAttributeResponse>> LevelUpAttribute(
+        string attributeKey,
+        CancellationToken cancellationToken)
+    {
+        try
+        {
+            var userId = GetCurrentUserId();
+            if (userId == null) return UnauthorizedProblem();
+
+            var user = await database.Users.SingleOrDefaultAsync(u => u.Id == userId.Value, cancellationToken);
+            if (user is null) return UnauthorizedProblem();
+            if (user.IsSuspended) return ForbiddenProblem();
+
+            var master = await database.Attributes
+                .AsNoTracking()
+                .SingleOrDefaultAsync(a => a.AttributeKey == attributeKey && a.Status == "ACTIVE", cancellationToken);
+            if (master is null)
+            {
+                return NotFound(new ProblemDetails
+                {
+                    Type = "https://tools.ietf.org/html/rfc7807",
+                    Title = "Attribute Not Found",
+                    Status = StatusCodes.Status404NotFound,
+                    Detail = $"ไม่พบ attribute '{attributeKey}'."
+                });
+            }
+
+            var row = await database.PlayerAttributes
+                .SingleOrDefaultAsync(p => p.PlayerPK == userId.Value && p.AttributePK == master.PK, cancellationToken);
+            if (row is null)
+            {
+                row = new PlayerAttribute
+                {
+                    PK = Guid.NewGuid(),
+                    Code = $"PAT_{Guid.NewGuid():N}".Substring(0, 16),
+                    PlayerPK = userId.Value,
+                    AttributePK = master.PK,
+                    AttributeKey = master.AttributeKey,
+                    Level = 1,
+                    Status = "ACTIVE",
+                    CreatedDate = DateTimeOffset.UtcNow,
+                    UpdatedDate = DateTimeOffset.UtcNow
+                };
+                database.PlayerAttributes.Add(row);
+                await database.SaveChangesAsync(cancellationToken);
+            }
+
+            if (row.Level >= master.MaxLevel)
+            {
+                return Conflict(new ProblemDetails
+                {
+                    Type = "https://tools.ietf.org/html/rfc7807",
+                    Title = "Max Level",
+                    Status = StatusCodes.Status409Conflict,
+                    Detail = $"Attribute '{master.DisplayName}' ถึงเลเวลสูงสุดแล้ว ({master.MaxLevel})."
+                });
+            }
+
+            // ราคา = LevelUpCost x Level ปัจจุบัน (สูตรเดียวกับ shop upgrades)
+            var cost = (int)Math.Ceiling(master.LevelUpCost * row.Level);
+            if (user.Coins < cost)
+            {
+                return Conflict(new ProblemDetails
+                {
+                    Type = "https://tools.ietf.org/html/rfc7807",
+                    Title = "Insufficient Coins",
+                    Status = StatusCodes.Status409Conflict,
+                    Detail = $"เหรียญไม่พอ (ต้องการ {cost} มี {user.Coins})"
+                });
+            }
+
+            var oldCoins = user.Coins;
+            user.Coins -= cost;
+            await SyncWalletBalanceAsync(user.Id, oldCoins, user.Coins, cancellationToken);
+            row.Level += 1;
+            row.UpdatedDate = DateTimeOffset.UtcNow;
+            await database.SaveChangesAsync(cancellationToken);
+
+            var value = master.BaseValue + (row.Level - 1) * master.GrowthPerLevel;
+
+            logger.LogInformation(GameEvent, "Player {PlayerId} leveled up attribute {AttributeKey} to level {Level} for {Cost} coins",
+                userId, master.AttributeKey, row.Level, cost);
+
+            return Ok(new LevelUpAttributeResponse(
+                AttributeKey: master.AttributeKey,
+                Level: row.Level,
+                MaxLevel: master.MaxLevel,
+                Value: value,
+                Cost: cost,
+                RemainingCoins: user.Coins));
+        }
+        catch (Exception ex)
+        {
+            logger.LogError(ex, "Error leveling up attribute {AttributeKey}.", attributeKey);
+            return StatusCode(500, new ProblemDetails { Title = "Backend Error", Detail = "Failed to level up attribute." });
         }
     }
 
@@ -2943,6 +3468,30 @@ public sealed class GameController(
             instance.ResultCode = "SUCCESS";
             instance.UpdatedDate = DateTimeOffset.UtcNow;
 
+            // ตอบสำเร็จ = ล้าง attribute debuff ที่ chaos ตัวนี้สร้างไว้ในรันทันที (instance -> REMOVED)
+            var mappedCardKey = ParseSabotageCardKey(def.ActiveEffects);
+            if (!string.IsNullOrWhiteSpace(mappedCardKey))
+            {
+                var mappedCardPks = await database.SabotageCards
+                    .AsNoTracking()
+                    .Where(c => c.CardKey == mappedCardKey && c.Status == "PUBLISHED")
+                    .Select(c => c.PK)
+                    .ToListAsync(cancellationToken);
+                var linkedInstances = await database.RunCardInstances
+                    .Where(i => i.SessionPK == instance.SessionPK && i.Status == "ACTIVE" && mappedCardPks.Contains(i.SabotageCardPK))
+                    .ToListAsync(cancellationToken);
+                foreach (var linked in linkedInstances)
+                {
+                    linked.Status = "REMOVED";
+                    linked.UpdatedDate = DateTimeOffset.UtcNow;
+                }
+                if (linkedInstances.Count > 0)
+                {
+                    logger.LogInformation(GameEvent, "Chaos response removed attribute debuff card {CardKey} in session {SessionPK}",
+                        mappedCardKey, instance.SessionPK);
+                }
+            }
+
             await database.SaveChangesAsync(cancellationToken);
 
             logger.LogInformation(GameEvent, "Player {PlayerId} resolved chaos event {InstanceId} with action {Action}",
@@ -3019,6 +3568,56 @@ public sealed class GameController(
                 UpdatedDate = now
             };
             database.ChaosEventInstances.Add(instance);
+
+            // ผูก chaos เข้า attribute debuff: ถ้า definition มี sabotageCardKey ให้สร้าง RunCardInstance ให้อัตโนมัติ
+            var mappedCardKey = ParseSabotageCardKey(def.ActiveEffects);
+            if (!string.IsNullOrWhiteSpace(mappedCardKey))
+            {
+                var mappedCard = await database.SabotageCards
+                    .AsNoTracking()
+                    .Where(c => c.CardKey == mappedCardKey && c.Status == "PUBLISHED")
+                    .OrderBy(c => c.RulesetKey == "DEFAULT" ? 0 : 1)
+                    .FirstOrDefaultAsync(cancellationToken);
+
+                if (mappedCard is not null)
+                {
+                    // กัน debuff ซ้อนใบเดียวกันที่ยัง active อยู่ (trigger ซ้ำไม่ stack)
+                    var alreadyActive = await database.RunCardInstances
+                        .AsNoTracking()
+                        .AnyAsync(i => i.SessionPK == session.PK
+                            && i.SabotageCardPK == mappedCard.PK
+                            && i.Status == "ACTIVE"
+                            && (i.ExpiresAt == null || i.ExpiresAt > now), cancellationToken);
+
+                    if (!alreadyActive)
+                    {
+                        var mods = await database.SabotageCardAttributeMods
+                            .AsNoTracking()
+                            .Where(m => m.SabotageCardPK == mappedCard.PK && m.Status == "ACTIVE")
+                            .ToListAsync(cancellationToken);
+                        var snapshot = JsonSerializer.Serialize(mods.Select(m => new { attributeKey = m.AttributeKey, modType = m.ModType, value = m.Value }));
+
+                        database.RunCardInstances.Add(new RunCardInstance
+                        {
+                            PK = Guid.NewGuid(),
+                            Code = $"RCI_{Guid.NewGuid():N}".Substring(0, 16),
+                            Status = "ACTIVE",
+                            SessionPK = session.PK,
+                            SabotageCardPK = mappedCard.PK,
+                            PlayedByUserPK = userId.Value,
+                            PlayedAt = now,
+                            // หมดอายุตาม EffectDurationSeconds ของการ์ด (ResponseWindow เป็นแค่เส้นตายการตอบ chaos คนละความหมายกัน)
+                            ExpiresAt = mappedCard.EffectDurationSeconds > 0 ? now.AddSeconds((double)mappedCard.EffectDurationSeconds) : null,
+                            EffectSnapshot = snapshot,
+                            CreatedDate = now,
+                            UpdatedDate = now
+                        });
+                        logger.LogInformation(GameEvent, "Chaos {EventKey} applied attribute debuff card {CardKey} in session {SessionPK}",
+                            def.EventKey, mappedCard.CardKey, session.PK);
+                    }
+                }
+            }
+
             await database.SaveChangesAsync(cancellationToken);
 
             logger.LogInformation(GameEvent, "Triggered chaos event {EventKey} for player {PlayerId} in run {RunId}",
@@ -3137,7 +3736,8 @@ public sealed class GameController(
         int DurationSeconds = 300,
         decimal TargetSalesAmount = 0,
         int MaxTableCapacity = 0,
-        int DeliveryQueueLimit = 0);
+        int DeliveryQueueLimit = 0,
+        List<EffectiveAttributeItem>? Attributes = null);
     public sealed record FinishRunRequest([Range(0, int.MaxValue)] int Score, int TotalServed, Dictionary<string, int>? IngredientsUsed = null);
     public sealed record FinishRunResponse(
         string RunId, 
@@ -3259,7 +3859,48 @@ public sealed class GameController(
         int PlayerTotalStars = 0);
     public sealed record StagesResponse(List<StageItem> Stages);
 
+    // DTO Records สำหรับ Player Attributes (GET /api/v1/attributes)
+    public sealed record PlayerAttributeItem(
+        string AttributeKey,
+        string DisplayName,
+        string? Description,
+        string Group,
+        string ValueType,
+        int Level,
+        int MaxLevel,
+        decimal Value,
+        decimal BaseValue,
+        decimal GrowthPerLevel,
+        string? ImageUrl);
+
+    public sealed record PlayerAttributesResponse(List<PlayerAttributeItem> Attributes);
+
+    // DTO Records สำหรับ Effective Attributes ระหว่าง RUN
+    public sealed record EffectiveAttributeItem(
+        string AttributeKey,
+        string Group,
+        decimal Value);
+
+    public sealed record PlayCardResponse(
+        string RunId,
+        string CardKey,
+        string CardName,
+        DateTimeOffset? ExpiresAt,
+        int EnergyCost,
+        int RemainingEnergy,
+        List<EffectiveAttributeItem> Attributes);
+
+    public sealed record LevelUpAttributeResponse(
+        string AttributeKey,
+        int Level,
+        int MaxLevel,
+        decimal Value,
+        int Cost,
+        int RemainingCoins);
+
     // DTO Record สำหรับ Stage Config Detail (GET /api/v1/stages/{stageId}/config)
+    public sealed record MenuRecipeIngredientItem(string ItemKey, int Quantity);
+    public sealed record MenuRecipeItem(string MenuKey, string Dish, List<MenuRecipeIngredientItem> Ingredients);
     public sealed record StageConfigDetailResponse(
         string StageId,
         string StageName,
@@ -3278,7 +3919,8 @@ public sealed class GameController(
         int BestStars = 0,
         int TotalStarsEarned = 0,
         decimal BestNetProfit = 0,
-        int PlayerTotalStars = 0);
+        int PlayerTotalStars = 0,
+        List<MenuRecipeItem>? MenuRecipes = null);
 
     // DTO Records สำหรับ Energy Refill
     public sealed record EnergyRefillRequest(

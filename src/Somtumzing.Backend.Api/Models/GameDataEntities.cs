@@ -770,6 +770,36 @@ public sealed class MatchSabotageEvent : IGameDataEntity
     public DateTimeOffset? ImmunityUntilDate { get; set; }
 }
 
+public sealed class MenuRecipe : IGameDataEntity
+{
+    public Guid PK { get; set; }
+    public string Code { get; set; } = string.Empty;
+    public DateTimeOffset CreatedDate { get; set; }
+    public Guid? CreatedBy { get; set; }
+    public DateTimeOffset UpdatedDate { get; set; }
+    public Guid? UpdatedBy { get; set; }
+    public string Status { get; set; } = string.Empty;
+    public string MenuKey { get; set; } = string.Empty;
+    public string DisplayName { get; set; } = string.Empty;
+    public int SortOrder { get; set; }
+    public bool IsActive { get; set; } = true;
+}
+
+public sealed class MenuRecipeIngredient : IGameDataEntity
+{
+    public Guid PK { get; set; }
+    public string Code { get; set; } = string.Empty;
+    public DateTimeOffset CreatedDate { get; set; }
+    public Guid? CreatedBy { get; set; }
+    public DateTimeOffset UpdatedDate { get; set; }
+    public Guid? UpdatedBy { get; set; }
+    public string Status { get; set; } = string.Empty;
+    public Guid MenuRecipePK { get; set; }
+    public Guid IngredientPK { get; set; }
+    public string ItemKey { get; set; } = string.Empty;
+    public int Quantity { get; set; }
+}
+
 public sealed class Notification : IGameDataEntity
 {
     public Guid PK { get; set; }
@@ -784,6 +814,81 @@ public sealed class Notification : IGameDataEntity
     public string Description { get; set; } = string.Empty;
     public string Kind { get; set; } = string.Empty;
     public bool Read { get; set; }
+}
+
+public sealed class AttributeDefinition : IGameDataEntity
+{
+    public Guid PK { get; set; }
+    public string Code { get; set; } = string.Empty;
+    public DateTimeOffset CreatedDate { get; set; }
+    public Guid? CreatedBy { get; set; }
+    public DateTimeOffset UpdatedDate { get; set; }
+    public Guid? UpdatedBy { get; set; }
+    public string Status { get; set; } = string.Empty;
+    public string AttributeKey { get; set; } = string.Empty;
+    public string DisplayName { get; set; } = string.Empty;
+    public string? Description { get; set; }
+    public string? ImageUrl { get; set; }
+    public string AttributeGroup { get; set; } = string.Empty;
+    public string ValueType { get; set; } = string.Empty;
+    public decimal BaseValue { get; set; }
+    public decimal GrowthPerLevel { get; set; }
+    public int MaxLevel { get; set; }
+    public decimal MinValue { get; set; }
+    public decimal MaxValue { get; set; }
+    public decimal LevelUpCost { get; set; }
+    public int SortOrder { get; set; }
+}
+
+public sealed class PlayerAttribute : IGameDataEntity
+{
+    public Guid PK { get; set; }
+    public string Code { get; set; } = string.Empty;
+    public DateTimeOffset CreatedDate { get; set; }
+    public Guid? CreatedBy { get; set; }
+    public DateTimeOffset UpdatedDate { get; set; }
+    public Guid? UpdatedBy { get; set; }
+    public string Status { get; set; } = string.Empty;
+    public Guid PlayerPK { get; set; }
+    public Guid AttributePK { get; set; }
+    public string AttributeKey { get; set; } = string.Empty;
+    public int Level { get; set; } = 1;
+
+    // Navigation
+    public AttributeDefinition? Attribute { get; set; }
+}
+
+public sealed class SabotageCardAttributeMod : IGameDataEntity
+{
+    public Guid PK { get; set; }
+    public string Code { get; set; } = string.Empty;
+    public DateTimeOffset CreatedDate { get; set; }
+    public Guid? CreatedBy { get; set; }
+    public DateTimeOffset UpdatedDate { get; set; }
+    public Guid? UpdatedBy { get; set; }
+    public string Status { get; set; } = string.Empty;
+    public Guid SabotageCardPK { get; set; }
+    public Guid AttributePK { get; set; }
+    public string AttributeKey { get; set; } = string.Empty;
+    public string ModType { get; set; } = string.Empty;
+    public decimal Value { get; set; }
+}
+
+public sealed class RunCardInstance : IGameDataEntity
+{
+    public Guid PK { get; set; }
+    public string Code { get; set; } = string.Empty;
+    public DateTimeOffset CreatedDate { get; set; }
+    public Guid? CreatedBy { get; set; }
+    public DateTimeOffset UpdatedDate { get; set; }
+    public Guid? UpdatedBy { get; set; }
+    public string Status { get; set; } = string.Empty;
+    public Guid SessionPK { get; set; }
+    public Guid SabotageCardPK { get; set; }
+    public Guid PlayedByUserPK { get; set; }
+    public DateTimeOffset PlayedAt { get; set; }
+    public DateTimeOffset? ExpiresAt { get; set; }
+    public string EffectSnapshot { get; set; } = "{}";
 }
 
 
