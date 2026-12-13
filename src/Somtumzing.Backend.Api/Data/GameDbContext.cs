@@ -47,6 +47,7 @@ public sealed class GameDbContext(DbContextOptions<GameDbContext> options)
     public DbSet<SabotageCardAttributeMod> SabotageCardAttributeMods => Set<SabotageCardAttributeMod>();
     public DbSet<RunCardInstance> RunCardInstances => Set<RunCardInstance>();
     public DbSet<PlayerCosmetic> PlayerCosmetics => Set<PlayerCosmetic>();
+    public DbSet<Cosmetic> Cosmetics => Set<Cosmetic>();
 
     public DbSet<GameEvent> GameEvents => Set<GameEvent>();
     public DbSet<PlayerGameEvent> PlayerGameEvents => Set<PlayerGameEvent>();
@@ -96,6 +97,7 @@ public sealed class GameDbContext(DbContextOptions<GameDbContext> options)
         ConfigurePlayerAchievement(builder);
 
         ConfigurePlayerCosmetic(builder);
+        ConfigureCosmetic(builder);
 
         ConfigureGameEvent(builder);
         ConfigurePlayerGameEvent(builder);
@@ -161,6 +163,27 @@ public sealed class GameDbContext(DbContextOptions<GameDbContext> options)
             entity.HasIndex(row => new { row.PlayerPK, row.CosmeticKey }).IsUnique();
             entity.HasOne<ApplicationUser>().WithMany().HasForeignKey(row => row.PlayerPK)
                 .OnDelete(DeleteBehavior.Restrict);
+            entity.HasOne(row => row.Cosmetic)
+                .WithMany()
+                .HasForeignKey(row => row.CosmeticPK)
+                .HasPrincipalKey(c => c.PK)
+                .OnDelete(DeleteBehavior.Restrict);
+        });
+    }
+
+    private static void ConfigureCosmetic(ModelBuilder builder)
+    {
+        ConfigureRecord<Cosmetic>(builder, "Cosmetics", "Cosmetic", "CS", "PUBLISHED", "DRAFT", "ARCHIVED");
+        builder.Entity<Cosmetic>(entity =>
+        {
+            entity.Property(row => row.CosmeticKey).HasMaxLength(64).IsRequired();
+            entity.Property(row => row.DisplayName).HasMaxLength(160).IsRequired();
+            entity.Property(row => row.Category).HasMaxLength(32).IsRequired();
+            entity.Property(row => row.CurrencyCode).HasMaxLength(32).IsRequired();
+            entity.Property(row => row.Price).HasPrecision(20, 4);
+            entity.Property(row => row.Description).HasMaxLength(256);
+            entity.HasIndex(row => row.CosmeticKey).IsUnique();
+            entity.HasIndex(row => row.Category);
         });
     }
 

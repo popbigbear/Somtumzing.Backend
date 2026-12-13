@@ -1371,6 +1371,236 @@ public sealed class GameController(
     }
 
     // ==========================================
+    // 4.1 GET /api/v1/shop/cosmetics (ร้านเครื่องแต่งกาย — ราคาจากตาราง Cosmetics master)
+    // ==========================================
+    [HttpGet("shop/cosmetics")]
+    [ProducesResponseType(typeof(CosmeticsShopResponse), StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType(StatusCodes.Status403Forbidden)]
+    [ProducesResponseType(StatusCodes.Status500InternalServerError)]
+    public async Task<ActionResult<CosmeticsShopResponse>> GetCosmeticsShop(CancellationToken cancellationToken)
+    {
+        try
+        {
+            var userId = GetCurrentUserId();
+            if (userId == null) return UnauthorizedProblem();
+
+            var user = await database.Users.AsNoTracking().SingleOrDefaultAsync(u => u.Id == userId.Value, cancellationToken);
+            if (user is null) return UnauthorizedProblem();
+            if (user.IsSuspended) return ForbiddenProblem();
+
+            var masters = await database.Cosmetics.AsNoTracking()
+                .Where(c => c.Status == "PUBLISHED")
+                .OrderBy(c => c.SortOrder)
+                .ThenBy(c => c.DisplayName)
+                .ToListAsync(cancellationToken);
+
+            var ownedByKey = (await database.PlayerCosmetics.AsNoTracking()
+                    .Where(c => c.PlayerPK == userId.Value)
+                    .ToListAsync(cancellationToken))
+                .GroupBy(c => c.CosmeticKey)
+                .ToDictionary(g => g.Key, g => g.First());
+
+            var now = DateTimeOffset.UtcNow;
+            var items = masters.Select(m =>
+            {
+                ownedByKey.TryGetValue(m.CosmeticKey, out var ownedRow);
+                var owned = ownedRow is not null && ownedRow.Unlocked;
+                var available = !(m.IsLimited && m.LimitedUntil.HasValue && m.LimitedUntil.Value <= now);
+                return new CosmeticShopItem(
+                    CosmeticKey: m.CosmeticKey,
+                    DisplayName: m.DisplayName,
+                    Description: m.Description,
+                    Category: m.Category,
+                    CurrencyCode: m.CurrencyCode,
+                    Price: m.Price,
+                    ImageUrl: m.ImageUrl ?? "/assets/images/cosmetics/default.png",
+                    SortOrder: m.SortOrder,
+                    IsLimited: m.IsLimited,
+                    LimitedUntil: m.LimitedUntil,
+                    Owned: owned,
+                    Equipped: owned && ownedRow!.IsEquipped,
+                    IsAvailable: available);
+            }).ToList();
+
+            return Ok(new CosmeticsShopResponse(items, user.Coins, user.Diamonds));
+        }
+        catch (Exception ex)
+        {
+            logger.LogError(ex, "An error occurred while fetching cosmetics shop.");
+            return StatusCode(StatusCodes.Status500InternalServerError, new ProblemDetails
+            {
+                Type = "https://tools.ietf.org/html/rfc7807",
+                Title = "Backend Error",
+                Status = StatusCodes.Status500InternalServerError,
+                Detail = "An unexpected error occurred while loading cosmetics shop."
+            });
+        }
+    }
+
+    // ==========================================
+    // 4.2 POST /api/v1/shop/cosmetics/{cosmeticKey}/purchase (ซื้อเครื่องแต่งกาย)
+    // ==========================================
+    [HttpPost("shop/cosmetics/{cosmeticKey}/purchase")]
+    [ProducesResponseType(typeof(PurchaseCosmeticResponse), StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType(StatusCodes.Status403Forbidden)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    [ProducesResponseType(StatusCodes.Status409Conflict)]
+    public async Task<ActionResult<PurchaseCosmeticResponse>> PurchaseCosmetic(
+        string cosmeticKey,
+        CancellationToken cancellationToken)
+    {
+        var userId = GetCurrentUserId();
+        if (userId == null) return UnauthorizedProblem();
+
+        var user = await database.Users.SingleOrDefaultAsync(u => u.Id == userId, cancellationToken);
+        if (user is null) return UnauthorizedProblem();
+        if (user.IsSuspended) return ForbiddenProblem();
+
+        var master = await database.Cosmetics
+            .SingleOrDefaultAsync(c => c.CosmeticKey == cosmeticKey && c.Status == "PUBLISHED", cancellationToken);
+        if (master is null)
+        {
+            return NotFound(new ProblemDetails
+            {
+                Type = "https://tools.ietf.org/html/rfc7807",
+                Title = "Cosmetic Not Found",
+                Status = StatusCodes.Status404NotFound,
+                Detail = $"ไม่พบเครื่องแต่งกาย '{cosmeticKey}'."
+            });
+        }
+
+        if (master.IsLimited && master.LimitedUntil.HasValue && master.LimitedUntil.Value <= DateTimeOffset.UtcNow)
+        {
+            return Conflict(new ProblemDetails
+            {
+                Type = "https://tools.ietf.org/html/rfc7807",
+                Title = "Cosmetic Unavailable",
+                Status = StatusCodes.Status409Conflict,
+                Detail = "เครื่องแต่งกายชิ้นนี้หมดเวลาจำหน่ายแล้ว."
+            });
+        }
+
+        var existing = await database.PlayerCosmetics
+            .SingleOrDefaultAsync(c => c.PlayerPK == userId.Value && c.CosmeticKey == master.CosmeticKey, cancellationToken);
+        if (existing is not null && existing.Unlocked)
+        {
+            var alreadyOwned = new ProblemDetails
+            {
+                Type = "https://tools.ietf.org/html/rfc7807",
+                Title = "Already Owned",
+                Status = StatusCodes.Status409Conflict,
+                Detail = "มีเครื่องแต่งกายชิ้นนี้อยู่แล้ว."
+            };
+            alreadyOwned.Extensions["code"] = "ALREADY_OWNED";
+            return Conflict(alreadyOwned);
+        }
+
+        var cost = master.Price;
+        var currency = master.CurrencyCode.ToUpperInvariant();
+        if (cost > 0 && currency == "COINS")
+        {
+            if (user.Coins < cost)
+            {
+                var insufficient = new ProblemDetails
+                {
+                    Type = "https://tools.ietf.org/html/rfc7807",
+                    Title = "Insufficient Coins",
+                    Status = StatusCodes.Status409Conflict,
+                    Detail = $"ต้องใช้ {cost} เหรียญ แต่มี {user.Coins} เหรียญ."
+                };
+                insufficient.Extensions["code"] = "INSUFFICIENT_COINS";
+                return Conflict(insufficient);
+            }
+        }
+        else if (cost > 0 && currency == "DIAMONDS")
+        {
+            if (user.Diamonds < cost)
+            {
+                var insufficient = new ProblemDetails
+                {
+                    Type = "https://tools.ietf.org/html/rfc7807",
+                    Title = "Insufficient Diamonds",
+                    Status = StatusCodes.Status409Conflict,
+                    Detail = $"ต้องใช้ {cost} เพชร แต่มี {user.Diamonds} เพชร."
+                };
+                insufficient.Extensions["code"] = "INSUFFICIENT_DIAMONDS";
+                return Conflict(insufficient);
+            }
+        }
+        else if (cost > 0)
+        {
+            return Conflict(new ProblemDetails
+            {
+                Type = "https://tools.ietf.org/html/rfc7807",
+                Title = "Invalid Currency",
+                Status = StatusCodes.Status409Conflict,
+                Detail = $"สกุลเงินของเครื่องแต่งกาย '{master.CosmeticKey}' ไม่ถูกต้อง."
+            });
+        }
+
+        // หักเงินตามสกุลของ master (coins ลง WalletTransactions ผ่าน SyncWalletBalanceAsync, diamonds หักตรงเหมือน refill)
+        if (cost > 0 && currency == "COINS")
+        {
+            var oldCoins = user.Coins;
+            user.Coins -= (int)cost;
+            await SyncWalletBalanceAsync(user.Id, oldCoins, user.Coins, cancellationToken);
+        }
+        else if (cost > 0 && currency == "DIAMONDS")
+        {
+            user.Diamonds -= (int)cost;
+        }
+        user.UpdatedDate = DateTimeOffset.UtcNow;
+
+        var now = DateTimeOffset.UtcNow;
+        if (existing is null)
+        {
+            existing = new PlayerCosmetic
+            {
+                PK = Guid.NewGuid(),
+                Code = $"PC_{Guid.NewGuid():N}".Substring(0, 16),
+                Status = "ACTIVE",
+                PlayerPK = userId.Value,
+                CosmeticPK = master.PK,
+                CosmeticKey = master.CosmeticKey,
+                DisplayName = master.DisplayName,
+                Unlocked = true,
+                IsEquipped = false,
+                ImageUrl = master.ImageUrl,
+                CreatedDate = now,
+                UpdatedDate = now
+            };
+            database.PlayerCosmetics.Add(existing);
+        }
+        else
+        {
+            // แถวเดิมที่ยังไม่ unlock (เช่น แถว default) — ปลดล็อกแถวเดิมแทนการสร้างซ้ำ (unique PlayerPK+CosmeticKey)
+            existing.Status = "ACTIVE";
+            existing.CosmeticPK = master.PK;
+            existing.DisplayName = master.DisplayName;
+            existing.Unlocked = true;
+            existing.ImageUrl = master.ImageUrl;
+            existing.UpdatedDate = now;
+        }
+
+        await database.SaveChangesAsync(cancellationToken);
+
+        logger.LogInformation(GameEvent, "Player {PlayerId} purchased cosmetic {CosmeticKey} for {Cost} {Currency}", userId, master.CosmeticKey, cost, currency);
+
+        return Ok(new PurchaseCosmeticResponse(
+            CosmeticKey: master.CosmeticKey,
+            DisplayName: master.DisplayName,
+            Category: master.Category,
+            CurrencyCode: currency,
+            Price: cost,
+            RemainingCoins: user.Coins,
+            RemainingDiamonds: user.Diamonds,
+            Owned: true,
+            Equipped: existing.IsEquipped));
+    }
+
+    // ==========================================
     // 5. GET /api/v1/players/me (Full Player Status)
     // ==========================================
      [HttpGet("players/me")]
@@ -3754,6 +3984,35 @@ public sealed class GameController(
     public sealed record LeaderboardItem(int Rank, string PlayerId, string DisplayName, int BestScore, string AvatarUrl);
     public sealed record LeaderboardResponse(List<LeaderboardItem> Leaders, LeaderboardItem Me);
     public sealed record PurchaseResponse(string UpgradeId, int NewLevel, int RemainingCoins);
+
+    // DTO Records สำหรับร้าน Cosmetics (GET/POST /api/v1/shop/cosmetics)
+    public sealed record CosmeticShopItem(
+        string CosmeticKey,
+        string DisplayName,
+        string? Description,
+        string Category,
+        string CurrencyCode,
+        decimal Price,
+        string ImageUrl,
+        int SortOrder,
+        bool IsLimited,
+        DateTimeOffset? LimitedUntil,
+        bool Owned,
+        bool Equipped,
+        bool IsAvailable);
+
+    public sealed record CosmeticsShopResponse(List<CosmeticShopItem> Cosmetics, int Coins, int Diamonds);
+
+    public sealed record PurchaseCosmeticResponse(
+        string CosmeticKey,
+        string DisplayName,
+        string Category,
+        string CurrencyCode,
+        decimal Price,
+        int RemainingCoins,
+        int RemainingDiamonds,
+        bool Owned,
+        bool Equipped);
     public sealed record FullPlayerResponse(
         string Id,
         string? Username,

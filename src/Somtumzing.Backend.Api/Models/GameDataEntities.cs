@@ -190,6 +190,28 @@ public sealed class GameAchievement : IGameDataEntity
     public string? ImageUrl { get; set; }
 }
 
+// Master ของตกแต่งร้าน (ราคา/สกุลเงินอยู่ที่ตารางนี้ — ห้ามใส่ราคาใน PlayerCosmetics)
+public sealed class Cosmetic : IGameDataEntity
+{
+    public Guid PK { get; set; }
+    public string Code { get; set; } = string.Empty;
+    public DateTimeOffset CreatedDate { get; set; }
+    public Guid? CreatedBy { get; set; }
+    public DateTimeOffset UpdatedDate { get; set; }
+    public Guid? UpdatedBy { get; set; }
+    public string Status { get; set; } = string.Empty;
+    public string CosmeticKey { get; set; } = string.Empty;
+    public string DisplayName { get; set; } = string.Empty;
+    public string Category { get; set; } = string.Empty; // SKIN, FRAME, EFFECT, ICON, TITLE
+    public string CurrencyCode { get; set; } = string.Empty; // COINS, DIAMONDS
+    public decimal Price { get; set; }
+    public string? Description { get; set; }
+    public string? ImageUrl { get; set; }
+    public int SortOrder { get; set; }
+    public bool IsLimited { get; set; }
+    public DateTimeOffset? LimitedUntil { get; set; }
+}
+
 public sealed class PlayerCosmetic : IGameDataEntity
 {   public Guid PK { get; set; }
     public string Code { get; set; } = string.Empty;
@@ -199,6 +221,7 @@ public sealed class PlayerCosmetic : IGameDataEntity
     public Guid? UpdatedBy { get; set; }
     public string Status { get; set; } = string.Empty;
     public Guid PlayerPK { get; set; }
+    public Guid? CosmeticPK { get; set; }
     public string CosmeticKey { get; set; } = string.Empty;
     public string DisplayName { get; set; } = string.Empty;
     public bool Unlocked { get; set; }
@@ -206,6 +229,9 @@ public sealed class PlayerCosmetic : IGameDataEntity
     // เพิ่ม Property นี้เพื่อให้คอมไพเลอร์รู้จักใน DbContext และ Controller
     public bool IsEquipped { get; set; }
     public string? ImageUrl { get; set; }
+
+    // Navigation
+    public Cosmetic? Cosmetic { get; set; }
 }
 
 public sealed class PlayerGameAchievement : IGameDataEntity
