@@ -14,6 +14,17 @@
 - [ ] **Rate Limiting:** ตรวจสอบและตั้งค่า Rate Limiting เพิ่มเติมสำหรับ Endpoint ที่มีความเสี่ยงถูก Spam (เช่น ร้านค้า หรือการอัปเดตโปรไฟล์)
 - [ ] **Integration Tests:** เพิ่มการทดสอบระบบแบบ End-to-End (Integration Tests) ด้วย Testcontainers หรือ In-Memory DB ที่จำลองการทำธุรกรรมพร้อมกันหลาย ๆ คน (Concurrency)
 
+## 🔒 Anti-Cheat: Server Replay (เฟสถัดไป — แนะนำทำก่อนเปิดแข่ง/อันดับจริงจัง)
+
+> **สถานะปัจจุบัน (ขอบเขต ไม่ใช่ตรวจจับทั้งหมด):** เวลาตำและคะแนนยังคำนวณบนเครื่อง frontend — backend ตรวจได้เฉพาะขอบเขตกว้าง ๆ ที่ `FinishRun` คือ เวลา elapsed ของรันต้องไม่ต่ำกว่า `TotalServed` วินาที (≥1 วิ/จาน, `RUN_TOO_FAST`), `TotalServed` ติดลบไม่ได้, วัตถุดิบในคลังต้องมีจริง และการ์ดฝั่ง backend (PlayCard/chaos debuff/levelup) ถูก validate ที่เซิร์ฟเวอร์อยู่แล้ว ผู้แก้ client จึงยังส่ง `score` สูงเกินจริงได้ตราบเท่าที่ไม่เร็วเกินขอบเขตนี้ และการ์ด SPEED จากทอยเต๋า (ปัจจุบันเป็นของ frontend ล้วน ๆ หัก `PoundSpeedCardReduction` 2 วิ) ตรวจจากเซิร์ฟเวอร์ไม่ได้เลย รายละเอียดและสูตรเวลาตำ canonical ปัจจุบันดู `docs/Player-Attributes-Design.md` §4.2
+
+- [ ] **Server-owned seed:** ให้ `StartRun` สร้าง seed สุ่มและเก็บลง `GameSession` (ต้องมี migration เพิ่มคอลัมน์) — ออเดอร์ลูกค้าและผลทอยเต๋าต้อง derive จาก seed นี้เท่านั้น deterministic ทั้งสองฝั่ง
+- [ ] **Server replay engine:** พอร์ต engine logic (deterministic RNG + สูตร pay/perfect/paotung/เวลาตำ `timing.poundSecondsEffective`) ไปฝั่ง backend แล้ว replay การกระทำของผู้เล่นซ้ำเพื่อคำนวณ `score`/`served` ที่แท้จริง (ต้องออกแบบ action-log format ใน `FinishRunRequest` ก่อน — ปัจจุบันส่งแค่ `{score, totalServed, ingredientsUsed}`)
+- [ ] **Validate ก่อนจ่ายเหรียญ:** จ่าย coins/stars จากค่าที่ replay ได้เท่านั้น — ถ้าค่าที่เคลมไม่ตรงกับ replay (เกิน tolerance ที่กำหนด) → `409` และไม่บันทึก progress/เหรียญ
+- [ ] **ย้ายเต๋าไปเซิร์ฟเวอร์:** ผลทอยเต๋า (การ์ด SPEED, โบนัส/หักเหรียญ) ต้องมาจากเซิร์ฟเวอร์ (derive จาก seed หรือ endpoint เฉพาะ) เพื่อให้ buff SPEED ตรวจสอบและ replay ได้
+- [ ] **แก้ข้อความ UI การ์ด SPEED:** ป้าย "+25%" ไม่ตรงผลจริง (หัก 2 วิ) — แก้คำอธิบายให้ตรงสูตร หรือเปลี่ยนสูตรเป็นเปอร์เซ็นต์จริง (ทำได้ทันทีก่อนงาน replay)
+- [ ] **ตรวจสูตรค่าสถานะที่ยังไม่ได้ใช้ในรัน:** `taste_quality`, `tip_chance` และ `payMultiplier` จาก upgrades (ปัจจุบัน catalog ว่าง → เป็นกลาง) ยังไม่ถูกนำมาคำนวณใด ๆ ตอน replay ให้กำหนดสูตรฝั่งเซิร์ฟเวอร์ให้ครบแล้วค่อยเปิดใช้
+
 
 
 ==============================

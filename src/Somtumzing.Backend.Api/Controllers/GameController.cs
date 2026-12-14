@@ -915,6 +915,10 @@ public sealed class GameController(
         logger.LogInformation(GameEvent, "Player {PlayerId} started a new run {RunId} (SessionPK: {SessionPK}, Stage: {StageKey}), Energy: {Energy}", 
             userId, runId, session.PK, stageInfo?.StageKey ?? "unknown", user.Energy);
 
+        // คำนวณ effective attributes + เวลาตำ canonical ให้ frontend ตั้งค่าเริ่มต้นของรัน
+        var startAttributes = await ComputeEffectiveAttributesAsync(userId.Value, session.PK, cancellationToken);
+        var startTiming = await ComputePoundTimingAsync(userId.Value, startAttributes, cancellationToken);
+
         return Ok(new RunResponse(
             RunId: runId,
             Status: "IN_PROGRESS",
@@ -926,7 +930,68 @@ public sealed class GameController(
             TargetSalesAmount: stageConfig.TargetSalesAmount ?? 0,
             MaxTableCapacity: stageConfig.MaxTableCapacity,
             DeliveryQueueLimit: stageConfig.DeliveryQueueLimit,
-            Attributes: await ComputeEffectiveAttributesAsync(userId.Value, session.PK, cancellationToken)));
+            Attributes: startAttributes,
+            Timing: startTiming));
+    }
+
+    // ==========================================
+    // 1.1 GET /api/v1/runs/{runId}/attributes (รีเฟรช effective attributes + เวลาตำกลางรัน)
+    // ใช้เมื่อการ์ดหมดอายุ (frontend ไม่ต้องคำนวณ mods เอง) หรือกลับเข้าเกมหลังรีเฟรชหน้า โดย attributes ที่หายไปจะถูกตัดตาม ExpiresAt ให้เอง
+    // ==========================================
+    [HttpGet("runs/{runId}/attributes")]
+    [ProducesResponseType(typeof(RunAttributesResponse), StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType(StatusCodes.Status403Forbidden)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    [ProducesResponseType(StatusCodes.Status409Conflict)]
+    public async Task<ActionResult<RunAttributesResponse>> GetRunAttributes(
+        string runId,
+        CancellationToken cancellationToken)
+    {
+        var userId = GetCurrentUserId();
+        if (userId == null) return UnauthorizedProblem();
+
+        var user = await database.Users.SingleOrDefaultAsync(u => u.Id == userId, cancellationToken);
+        if (user is null) return UnauthorizedProblem();
+        if (user.IsSuspended) return ForbiddenProblem();
+
+        var session = await database.GameSessions
+            .SingleOrDefaultAsync(s => (s.PK.ToString() == runId || s.Code == runId) && s.UserPK == userId, cancellationToken);
+        if (session is null)
+        {
+            return NotFound(new ProblemDetails
+            {
+                Type = "https://tools.ietf.org/html/rfc7807",
+                Title = "Run Not Found",
+                Status = StatusCodes.Status404NotFound,
+                Detail = "ไม่พบรอบเกมนี้"
+            });
+        }
+
+        if (session.Status != "ACTIVE")
+        {
+            return Conflict(new ProblemDetails
+            {
+                Type = "https://tools.ietf.org/html/rfc7807",
+                Title = "Run Not Active",
+                Status = StatusCodes.Status409Conflict,
+                Detail = "รอบเกมนี้จบไปแล้ว"
+            });
+        }
+
+        // พลังงานอาจฟื้นฟูรายชั่วโมงระหว่างรัน — ปรับให้ตรงก่อนคืนค่า (pattern เดียวกับ inventory/profile)
+        await RecoverEnergyAsync(user, cancellationToken);
+        await database.SaveChangesAsync(cancellationToken);
+
+        var attributes = await ComputeEffectiveAttributesAsync(userId.Value, session.PK, cancellationToken);
+        var timing = await ComputePoundTimingAsync(userId.Value, attributes, cancellationToken);
+
+        return Ok(new RunAttributesResponse(
+            RunId: session.PK.ToString(),
+            Attributes: attributes,
+            Timing: timing,
+            RemainingEnergy: user.Energy,
+            MaxEnergy: MaxEnergy));
     }
 
     // ==========================================
@@ -964,6 +1029,40 @@ public sealed class GameController(
         // หา GameSession จาก runId (PK หรือ Code)
         var session = await database.GameSessions
             .SingleOrDefaultAsync(s => (s.PK.ToString() == runId || s.Code == runId) && s.UserPK == userId, cancellationToken);
+
+        // 🛡️ Anti-cheat พื้นฐาน (fail fast ก่อนแตะข้อมูลใด ๆ — รันยัง ACTIVE อยู่ เรียกซ้ำได้):
+        // - ค่าติดลบไม่ผ่านอยู่แล้วสำหรับ Score (Range) แต่ TotalServed ไม่มี Range attribute จึงเช็คเอง
+        // - ทุกจานต้องตำอย่างน้อย 1 วินาที (frontend clamp PoundSecondsEffective >= 1 และนับเป็นวินาทีจริง)
+        //   ดังนั้นเวลาตั้งแต่เริ่มรันต้องไม่ต่ำกว่า TotalServed วินาที — การหยุดพักเครื่องยิ่งทำให้เวลาผ่านมากขึ้นเท่านั้น จึงไม่ตัดผู้เล่นสุจริต
+        if (request.TotalServed < 0)
+        {
+            return BadRequest(new ProblemDetails
+            {
+                Type = "https://tools.ietf.org/html/rfc7807",
+                Title = "Invalid Metrics",
+                Status = StatusCodes.Status400BadRequest,
+                Detail = "จำนวนจานที่เสิร์ฟต้องไม่ติดลบ"
+            });
+        }
+
+        if (session is not null && session.Status == "ACTIVE" && request.TotalServed > 0)
+        {
+            var elapsedSeconds = (DateTimeOffset.UtcNow - session.StartedDate).TotalSeconds;
+            if (elapsedSeconds < request.TotalServed)
+            {
+                var tooFast = new ProblemDetails
+                {
+                    Type = "https://tools.ietf.org/html/rfc7807",
+                    Title = "Run Too Fast",
+                    Status = StatusCodes.Status409Conflict,
+                    Detail = $"เวลาของรอบ ({elapsedSeconds:0} วินาที) น้อยกว่าจำนวนจานที่อ้างว่าเสิร์ฟ ({request.TotalServed} จาน) จึงไม่สามารถจบรอบนี้ได้"
+                };
+                tooFast.Extensions["code"] = "RUN_TOO_FAST";
+                logger.LogWarning(GameEvent, "FinishRun rejected RUN_TOO_FAST for player {PlayerId} run {RunId}: elapsed {Elapsed}s served {Served}",
+                    userId, runId, Math.Round(elapsedSeconds), request.TotalServed);
+                return Conflict(tooFast);
+            }
+        }
 
         // เตรียมตัวแปรสำหรับ Stage Progress
         decimal grossRevenue = request.Score;
@@ -2680,6 +2779,47 @@ public sealed class GameController(
         }).ToList();
     }
 
+    // คำนวณเวลาตำ canonical ฝั่งเซิร์ฟเวอร์: PoundSecondsEffective = max(1, round(Base x clamp(100/pounding_speed, 0.5, 2)) - MortarReduction - LevelBonus)
+    // cooking_speed ไม่ถูกนำมาเฉลี่ย (design doc: pounding_speed = ลดเวลาตำโดยตรง) — การ์ด SPEED/เต๋าของ frontend เป็น local buff แยกต่างหาก ไม่อยู่ในค่านี้
+    private async Task<PoundTiming> ComputePoundTimingAsync(Guid userId, List<EffectiveAttributeItem> attributes, CancellationToken cancellationToken)
+    {
+        var config = await database.GameConfigs.AsNoTracking()
+            .OrderByDescending(c => c.CreatedDate)
+            .FirstOrDefaultAsync(cancellationToken);
+        var baseSeconds = config?.PoundSecondsBase is > 0 ? config.PoundSecondsBase : 10;
+        var mortarPerLevel = config?.PoundMortarReduction ?? 1;
+
+        // เลเวลครก = ผลรวมเลเวลไอเทมหมวด MORTAR ในแคตตาล็อกจริง (mortar_level_1..5) + brass_mortar (legacy)
+        // หมายเหตุ: แคตตาล็อกจริงไม่มี brass_mortar ให้ซื้อ — เดิม query หาเฉพาะคีย์นี้ทำให้ mortarLevel เป็น 0 เสมอทั้งที่ผู้เล่นซื้อครกแล้ว
+        var mortarLevel = await database.PlayerUpgrades.AsNoTracking()
+            .Where(pu => pu.PlayerPK == userId && pu.Upgrade != null && (pu.Upgrade.Category == "MORTAR" || pu.Upgrade.UpgradeKey == "brass_mortar"))
+            .Select(pu => (int?)pu.Level)
+            .SumAsync(cancellationToken) ?? 0;
+
+        var totalServed = await database.Users.AsNoTracking()
+            .Where(u => u.Id == userId)
+            .Select(u => (int?)u.TotalServed)
+            .FirstOrDefaultAsync(cancellationToken) ?? 0;
+
+        var poundingSpeed = attributes.FirstOrDefault(a => a.AttributeKey == "pounding_speed")?.Value ?? 100m;
+        var cookingSpeed = attributes.FirstOrDefault(a => a.AttributeKey == "cooking_speed")?.Value ?? 100m;
+        var speedFactor = poundingSpeed > 0 ? Math.Clamp(100m / poundingSpeed, 0.5m, 2m) : 1m;
+
+        var mortarReduction = mortarLevel * mortarPerLevel;
+        var levelBonus = totalServed / 20;
+        var effective = Math.Max(1, (int)Math.Round(baseSeconds * speedFactor) - mortarReduction - levelBonus);
+
+        return new PoundTiming(
+            PoundSecondsBase: baseSeconds,
+            PoundingSpeedPercent: poundingSpeed,
+            CookingSpeedPercent: cookingSpeed,
+            SpeedFactor: Math.Round(speedFactor, 4),
+            MortarLevel: mortarLevel,
+            MortarReductionSeconds: mortarReduction,
+            LevelBonusReductionSeconds: levelBonus,
+            PoundSecondsEffective: effective);
+    }
+
     private static List<string> ParseCounteredCardKeys(string? effectConfig)
     {
         var result = new List<string>();
@@ -2932,6 +3072,7 @@ public sealed class GameController(
             await database.SaveChangesAsync(cancellationToken);
 
             var attributes = await ComputeEffectiveAttributesAsync(userId.Value, session.PK, cancellationToken);
+            var timing = await ComputePoundTimingAsync(userId.Value, attributes, cancellationToken);
 
             logger.LogInformation(GameEvent, "Player {PlayerId} played card {CardKey} in run {RunId} (instance {InstanceId}, expires {ExpiresAt})",
                 userId, card.CardKey, runId, instance.PK, instance.ExpiresAt);
@@ -2943,7 +3084,8 @@ public sealed class GameController(
                 ExpiresAt: instance.ExpiresAt,
                 EnergyCost: energyCost,
                 RemainingEnergy: user.Energy,
-                Attributes: attributes));
+                Attributes: attributes,
+                Timing: timing));
         }
         catch (Exception ex)
         {
@@ -3731,6 +3873,7 @@ public sealed class GameController(
                 .Select(s => (Guid?)s.UserPK)
                 .FirstOrDefaultAsync(cancellationToken) ?? userId.Value;
             var attributes = await ComputeEffectiveAttributesAsync(sessionOwnerPk, instance.SessionPK, cancellationToken);
+            var timing = await ComputePoundTimingAsync(sessionOwnerPk, attributes, cancellationToken);
 
             logger.LogInformation(GameEvent, "Player {PlayerId} resolved chaos event {InstanceId} with action {Action}",
                 userId, instanceId, request.ActionCode);
@@ -3740,7 +3883,8 @@ public sealed class GameController(
                 Result: "SUCCESS",
                 ActionCode: request.ActionCode,
                 ResolvedAt: instance.ResolvedDate.Value.ToString("yyyy-MM-ddTHH:mm:ss.fffZ"),
-                Attributes: attributes
+                Attributes: attributes,
+                Timing: timing
             ));
         }
         catch (Exception ex)
@@ -3861,6 +4005,7 @@ public sealed class GameController(
 
             // คำนวณ effective attributes หลังสร้าง debuff แล้ว (เหมือน PlayCard) ให้ frontend sync HUD ตอน popup เด้ง
             var attributes = await ComputeEffectiveAttributesAsync(userId.Value, session.PK, cancellationToken);
+            var timing = await ComputePoundTimingAsync(userId.Value, attributes, cancellationToken);
 
             logger.LogInformation(GameEvent, "Triggered chaos event {EventKey} for player {PlayerId} in run {RunId}",
                 request.EventKey, userId, runId);
@@ -3871,7 +4016,8 @@ public sealed class GameController(
                 DisplayName: def.DisplayName,
                 Status: instance.Status,
                 RespondBy: instance.RespondByDate?.ToString("yyyy-MM-ddTHH:mm:ss.fffZ"),
-                Attributes: attributes
+                Attributes: attributes,
+                Timing: timing
             ));
         }
         catch (Exception ex)
@@ -3895,9 +4041,9 @@ public sealed class GameController(
     public sealed record ChaosEventsResponse(List<ChaosEventItem> Events);
     public sealed record ChaosEventRespondRequest(string ActionCode);
     // Attributes = effective attributes ของรันหลัง debuff ถูกสร้าง/ถูกล้างแล้ว (frontend ใช้ sync HUD ได้ทันที ไม่ต้องกะเอง)
-    public sealed record ChaosEventRespondResponse(Guid InstanceId, string Result, string ActionCode, string ResolvedAt, List<EffectiveAttributeItem> Attributes);
+    public sealed record ChaosEventRespondResponse(Guid InstanceId, string Result, string ActionCode, string ResolvedAt, List<EffectiveAttributeItem> Attributes, PoundTiming? Timing = null);
     public sealed record ChaosEventTriggerRequest(string EventKey);
-    public sealed record ChaosEventTriggerResponse(Guid InstanceId, string EventKey, string DisplayName, string Status, string? RespondBy, List<EffectiveAttributeItem> Attributes);
+    public sealed record ChaosEventTriggerResponse(Guid InstanceId, string EventKey, string DisplayName, string Status, string? RespondBy, List<EffectiveAttributeItem> Attributes, PoundTiming? Timing = null);
 
     // DTO Records เพิ่มเติมสำหรับ Daily Rewards
     public sealed record DailyRewardItem(int Day, int Coins, bool Claimed, bool Current, string ImageUrl);
@@ -3981,7 +4127,8 @@ public sealed class GameController(
         decimal TargetSalesAmount = 0,
         int MaxTableCapacity = 0,
         int DeliveryQueueLimit = 0,
-        List<EffectiveAttributeItem>? Attributes = null);
+        List<EffectiveAttributeItem>? Attributes = null,
+        PoundTiming? Timing = null);
     public sealed record FinishRunRequest([Range(0, int.MaxValue)] int Score, int TotalServed, Dictionary<string, int>? IngredientsUsed = null);
     public sealed record FinishRunResponse(
         string RunId, 
@@ -4163,7 +4310,28 @@ public sealed class GameController(
         DateTimeOffset? ExpiresAt,
         int EnergyCost,
         int RemainingEnergy,
-        List<EffectiveAttributeItem> Attributes);
+        List<EffectiveAttributeItem> Attributes,
+        PoundTiming? Timing = null);
+
+    // เวลาตำที่คำนวณจากเซิร์ฟเวอร์ (canonical — frontend ใช้ค่า PoundSecondsEffective ตรง ๆ ไม่ต้องแปลงสูตรเอง)
+    // pounding_speed มีผลต่อเวลาตำโดยตรงตาม design doc ส่วน cooking_speed ส่งกลับมาเป็นข้อมูลเท่านั้น ไม่ถูกใช้หาค่าเวลาตำ
+    public sealed record PoundTiming(
+        int PoundSecondsBase,
+        decimal PoundingSpeedPercent,
+        decimal CookingSpeedPercent,
+        decimal SpeedFactor,
+        int MortarLevel,
+        int MortarReductionSeconds,
+        int LevelBonusReductionSeconds,
+        int PoundSecondsEffective);
+
+    // GET /api/v1/runs/{runId}/attributes — รีเฟรช effective attributes กลางรัน (การ์ดหมดอายุ / กลับเข้าเกมหลังรีเฟรช)
+    public sealed record RunAttributesResponse(
+        string RunId,
+        List<EffectiveAttributeItem> Attributes,
+        PoundTiming? Timing,
+        int RemainingEnergy,
+        int MaxEnergy);
 
     public sealed record LevelUpAttributeResponse(
         string AttributeKey,

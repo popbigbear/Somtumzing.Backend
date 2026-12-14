@@ -95,6 +95,18 @@ StartRun ──► response มี effectiveAttributes (permanent ล้วน �
 
 ทั้ง `POST /runs/{runId}/chaos-event` (trigger) และ `POST /chaos-events/{id}/respond` คืนฟิลด์ `attributes` = effective attributes ของรันหลัง debuff ถูกสร้าง/ถูกล้างแล้ว (คำนวณหลัง `SaveChanges` แบบเดียวกับ PlayCard) — frontend sync HUD จากค่านี้ได้ทันทีโดยไม่ต้องกะเอง
 
+### 4.2 เวลาตำ canonical จากเซิร์ฟเวอร์ (`timing.poundSecondsEffective`)
+
+Backend คำนวณเวลาตำสำเร็จรูปให้ frontend ใช้ตรง ๆ ในทุก response ที่คืน attributes (StartRun, PlayCard, chaos trigger/respond) และ `GET /runs/{runId}/attributes` (รีเฟรชเมื่อการ์ดหมดอายุ/กลับเข้าเกมหลังรีเฟรช):
+
+```
+PoundSecondsEffective = max(1, round(PoundSecondsBase × clamp(100 / pounding_speed, 0.5, 2)) − MortarReduction − LevelBonus)
+```
+
+- ใช้ **`pounding_speed` อย่างเดียว** ตาม §3 (cooking_speed ไม่ถูกนำมาเฉลี่ย) — frontend ห้ามแปลงสูตรเอง (fallback เฉพาะเมื่อ backend ไม่ส่ง timing)
+- `MortarReduction` = เลเวล `brass_mortar` × `PoundMortarReduction`, `LevelBonus` = `floor(TotalServed/20)` — เซิร์ฟเวอร์อ่านจาก DB ของผู้เล่นเอง
+- การ์ด SPEED จากทอยเต๋าเป็น buff ฝั่ง frontend ไม่อยู่ในค่านี้ (หัก `PoundSpeedCardReduction` แยก) — **ข้อจำกัด anti-cheat**: เวลาตำและคะแนนยังคำนวณบนเครื่อง ผู้โจมตีแก้ client ให้ตำ 0 วิ/ส่งคะแนนสูงปลอมได้ มาตรการปัจจุบันคือเช็คที่ `FinishRun` ว่าเวลา elapsed ของรันต้องไม่ต่ำกว่า `TotalServed` วินาที (1 วิ/จาน) และวัตถุดิบต้องมีจริง ส่วนการป้องกันเต็มรูปแบบต้องทำ **server replay** (engine รันจาก seed ที่เซิร์ฟเวอร์กำหนด ตรวจซ้ำฝั่งเซิร์ฟเวอร์) ซึ่งเป็นงานเฟสถัดไป
+
 **ทำไมต้องมี `RunCardInstances`:** เก็บประวัติว่าการ์ดใบไหนถูกเล่นในรันไหน กี่โมง หมดเมื่อไร + snapshot ของ mods กัน master data เปลี่ยนทีหลังแล้วผลย้อนหลังเพี้ยน (pattern เดียวกับ `ChaosEventInstances.EffectSnapshot`)
 
 **ทำไม mods เป็นตารางแยก (`SabotageCardAttributeMods`) ไม่ยัดใน `EffectConfig` JSON:** การ์ด 1 ใบแตะได้หลาย attribute หลายชนิด (FLAT/PERCENT) — ตารางแยก query/คำนวณตรงไปตรงมา ปรับสมดุลด้วย SQL ได้โดยไม่ต้องแก้ JSON (JSON เดิมยังเก็บคำอธิบายฟรีสไตล์ไว้เหมือนเดิม)
