@@ -3725,6 +3725,13 @@ public sealed class GameController(
 
             await database.SaveChangesAsync(cancellationToken);
 
+            // คำนวณ effective attributes หลังล้าง debuff แล้ว (เหมือน PlayCard) — เจ้าของเซสชันคือผู้ถือรัน ไม่จำเป็นต้องเป็นผู้กดตอบ
+            var sessionOwnerPk = await database.GameSessions.AsNoTracking()
+                .Where(s => s.PK == instance.SessionPK)
+                .Select(s => (Guid?)s.UserPK)
+                .FirstOrDefaultAsync(cancellationToken) ?? userId.Value;
+            var attributes = await ComputeEffectiveAttributesAsync(sessionOwnerPk, instance.SessionPK, cancellationToken);
+
             logger.LogInformation(GameEvent, "Player {PlayerId} resolved chaos event {InstanceId} with action {Action}",
                 userId, instanceId, request.ActionCode);
 
@@ -3732,7 +3739,8 @@ public sealed class GameController(
                 InstanceId: instanceId,
                 Result: "SUCCESS",
                 ActionCode: request.ActionCode,
-                ResolvedAt: instance.ResolvedDate.Value.ToString("yyyy-MM-ddTHH:mm:ss.fffZ")
+                ResolvedAt: instance.ResolvedDate.Value.ToString("yyyy-MM-ddTHH:mm:ss.fffZ"),
+                Attributes: attributes
             ));
         }
         catch (Exception ex)
@@ -3851,6 +3859,9 @@ public sealed class GameController(
 
             await database.SaveChangesAsync(cancellationToken);
 
+            // คำนวณ effective attributes หลังสร้าง debuff แล้ว (เหมือน PlayCard) ให้ frontend sync HUD ตอน popup เด้ง
+            var attributes = await ComputeEffectiveAttributesAsync(userId.Value, session.PK, cancellationToken);
+
             logger.LogInformation(GameEvent, "Triggered chaos event {EventKey} for player {PlayerId} in run {RunId}",
                 request.EventKey, userId, runId);
 
@@ -3859,7 +3870,8 @@ public sealed class GameController(
                 EventKey: def.EventKey,
                 DisplayName: def.DisplayName,
                 Status: instance.Status,
-                RespondBy: instance.RespondByDate?.ToString("yyyy-MM-ddTHH:mm:ss.fffZ")
+                RespondBy: instance.RespondByDate?.ToString("yyyy-MM-ddTHH:mm:ss.fffZ"),
+                Attributes: attributes
             ));
         }
         catch (Exception ex)
@@ -3882,9 +3894,10 @@ public sealed class GameController(
         string FailureEffects);
     public sealed record ChaosEventsResponse(List<ChaosEventItem> Events);
     public sealed record ChaosEventRespondRequest(string ActionCode);
-    public sealed record ChaosEventRespondResponse(Guid InstanceId, string Result, string ActionCode, string ResolvedAt);
+    // Attributes = effective attributes ของรันหลัง debuff ถูกสร้าง/ถูกล้างแล้ว (frontend ใช้ sync HUD ได้ทันที ไม่ต้องกะเอง)
+    public sealed record ChaosEventRespondResponse(Guid InstanceId, string Result, string ActionCode, string ResolvedAt, List<EffectiveAttributeItem> Attributes);
     public sealed record ChaosEventTriggerRequest(string EventKey);
-    public sealed record ChaosEventTriggerResponse(Guid InstanceId, string EventKey, string DisplayName, string Status, string? RespondBy);
+    public sealed record ChaosEventTriggerResponse(Guid InstanceId, string EventKey, string DisplayName, string Status, string? RespondBy, List<EffectiveAttributeItem> Attributes);
 
     // DTO Records เพิ่มเติมสำหรับ Daily Rewards
     public sealed record DailyRewardItem(int Day, int Coins, bool Claimed, bool Current, string ImageUrl);

@@ -93,6 +93,8 @@ StartRun ──► response มี effectiveAttributes (permanent ล้วน �
 | `HEAVY_RAIN` | `sudden_rain` | `customer_attraction -50%`, `road_presence -20%` |
 | `PAOTUNG_VISIT` / `VIP_CUSTOMER` | — (ไม่มี mapping) | เหตุการณ์เชิงบวก ไม่สร้าง debuff |
 
+ทั้ง `POST /runs/{runId}/chaos-event` (trigger) และ `POST /chaos-events/{id}/respond` คืนฟิลด์ `attributes` = effective attributes ของรันหลัง debuff ถูกสร้าง/ถูกล้างแล้ว (คำนวณหลัง `SaveChanges` แบบเดียวกับ PlayCard) — frontend sync HUD จากค่านี้ได้ทันทีโดยไม่ต้องกะเอง
+
 **ทำไมต้องมี `RunCardInstances`:** เก็บประวัติว่าการ์ดใบไหนถูกเล่นในรันไหน กี่โมง หมดเมื่อไร + snapshot ของ mods กัน master data เปลี่ยนทีหลังแล้วผลย้อนหลังเพี้ยน (pattern เดียวกับ `ChaosEventInstances.EffectSnapshot`)
 
 **ทำไม mods เป็นตารางแยก (`SabotageCardAttributeMods`) ไม่ยัดใน `EffectConfig` JSON:** การ์ด 1 ใบแตะได้หลาย attribute หลายชนิด (FLAT/PERCENT) — ตารางแยก query/คำนวณตรงไปตรงมา ปรับสมดุลด้วย SQL ได้โดยไม่ต้องแก้ JSON (JSON เดิมยังเก็บคำอธิบายฟรีสไตล์ไว้เหมือนเดิม)
