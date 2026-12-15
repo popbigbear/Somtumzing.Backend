@@ -1046,6 +1046,18 @@ public sealed class GameController(
             });
         }
 
+        // ค่าหักปรับปิดรอบ (ลูกค้าหนี/ใบเตือน) ต้องไม่ติดลบ — client เก่าที่ไม่ส่งมาได้ 0 = ไม่หักเหมือนเดิม
+        if (request.TotalFled < 0 || request.TotalWarnings < 0)
+        {
+            return BadRequest(new ProblemDetails
+            {
+                Type = "https://tools.ietf.org/html/rfc7807",
+                Title = "Invalid Metrics",
+                Status = StatusCodes.Status400BadRequest,
+                Detail = "จำนวนลูกค้าหนีและใบเตือนต้องไม่ติดลบ"
+            });
+        }
+
         if (session is not null && session.Status == "ACTIVE" && request.TotalServed > 0)
         {
             var elapsedSeconds = (DateTimeOffset.UtcNow - session.StartedDate).TotalSeconds;
@@ -1070,6 +1082,7 @@ public sealed class GameController(
         decimal netProfit = 0;
         int earnedStars = 0;
         bool targetReached = false;
+        decimal stageTargetSales = 0;
 
         // 🍽️ จำนวนวัตถุดิบที่ใช้จริงในรอบ (frontend รายงานเป็นจำนวนช้อนต่อ ItemKey)
         // ถ้าไม่ส่ง IngredientsUsed (client เก่า) จะ fallback เป็นโหมดเดิม: หัก TotalServed จากทุกวัตถุดิบที่มี
@@ -1189,6 +1202,7 @@ public sealed class GameController(
 
             if (stageConfig is not null)
             {
+                stageTargetSales = stageConfig.TargetSalesAmount ?? 0;
                 var costRate = stageConfig.RawMaterialCostRate ?? 0.30m;
                 netProfit = grossRevenue * (1 - costRate);
 
@@ -1267,17 +1281,29 @@ public sealed class GameController(
             }
         }
 
+        // หักปรับตอนปิดรอบ: ลูกค้าหนี 1 คน หัก 1%, ใบเตือน 1 ใบ หัก 1% — คิดจากฐานยอดเป้าหมายด่าน (TargetSalesAmount)
+        // ใช้ฐาน target แทนคะแนนที่ทำได้ เพื่อให้ผู้เล่นกวน ๆ ที่ทำยอดได้น้อยแต่ปล่อยลูกค้าหนีเยอะโดนหักเกินยอดจริงและติดลบได้
+        // (ด่านที่ไม่มี target หรือปิดรอบนอก session ACTIVE ใช้คะแนนที่ส่งตรวจเป็นฐานแทน) คิดแยกตามรายการแล้วปัดเศษลง
+        // ยอดขายรวม/ดาว/กำไรสุทธิยังคิดจาก Score เต็มเหมือนเดิม ส่วนเหรียญรางวัลคิดจากคะแนนสุทธิหลังหัก
+        // ถ้าหักเกินยอด คะแนนสุทธิติดลบ และเหรียญติดลบจะถูกหักต่อจากกระเป๋าผ่าน SyncWalletBalanceAsync (ลง DEBIT ให้เอง)
+        var penaltyBase = stageTargetSales > 0 ? (long)stageTargetSales : request.Score;
+        var fledPenaltyScore = (int)Math.Clamp(penaltyBase * request.TotalFled / 100, 0, int.MaxValue);
+        var warningPenaltyScore = (int)Math.Clamp(penaltyBase * request.TotalWarnings / 100, 0, int.MaxValue);
+        var effectiveScoreLong = (long)request.Score - fledPenaltyScore - warningPenaltyScore;
+        var effectiveScore = (int)Math.Clamp(effectiveScoreLong, int.MinValue, int.MaxValue);
+        var penaltyScore = request.Score - effectiveScore;
+
         // คำนวณเหรียญรางวัลและอัปเดตสถิติจริงลงในฐานข้อมูล
-        int earnedCoins = request.Score / 10;
+        int earnedCoins = effectiveScore / 10;
         var oldCoins = user.Coins;
         user.Coins += earnedCoins;
         await SyncWalletBalanceAsync(user.Id, oldCoins, user.Coins, cancellationToken);
         user.TotalServed += request.TotalServed;
 
-        bool isNewBest = request.Score > user.BestScore;
+        bool isNewBest = effectiveScore > user.BestScore;
         if (isNewBest)
         {
-            user.BestScore = request.Score;
+            user.BestScore = effectiveScore;
         }
 
         // 🍽️ หักวัตถุดิบ — โหมดใช้จริง: หักตามจำนวนที่รายงานต่อ ItemKey, โหมดเดิม: หัก TotalServed จากวัตถุดิบพื้นฐาน (basic) เท่านั้น
@@ -1310,8 +1336,8 @@ public sealed class GameController(
 
         await database.SaveChangesAsync(cancellationToken);
 
-        logger.LogInformation(GameEvent, "Player {PlayerId} finished run {RunId} with score {Score}, earned {Coins} coins, served {TotalServed}, stars {Stars}, consumed: {Consumed}", 
-            userId, runId, request.Score, earnedCoins, request.TotalServed, earnedStars, string.Join(", ", consumedIngredients.Select(kvp => $"{kvp.Key}:{kvp.Value}")));
+        logger.LogInformation(GameEvent, "Player {PlayerId} finished run {RunId} with score {Score}, penalty {PenaltyScore} (fled {TotalFled}, warnings {TotalWarnings}), effective {EffectiveScore}, earned {Coins} coins, served {TotalServed}, stars {Stars}, consumed: {Consumed}", 
+            userId, runId, request.Score, penaltyScore, request.TotalFled, request.TotalWarnings, effectiveScore, earnedCoins, request.TotalServed, earnedStars, string.Join(", ", consumedIngredients.Select(kvp => $"{kvp.Key}:{kvp.Value}")));
 
         return Ok(new FinishRunResponse(
             RunId: runId,
@@ -1323,7 +1349,9 @@ public sealed class GameController(
             GrossRevenue: grossRevenue,
             NetProfit: netProfit,
             EarnedStars: earnedStars,
-            TargetReached: targetReached));
+            TargetReached: targetReached,
+            PenaltyScore: penaltyScore,
+            EffectiveScore: effectiveScore));
     }
 
     // ==========================================
@@ -4168,7 +4196,7 @@ public sealed class GameController(
         int DeliveryQueueLimit = 0,
         List<EffectiveAttributeItem>? Attributes = null,
         PoundTiming? Timing = null);
-    public sealed record FinishRunRequest([Range(0, int.MaxValue)] int Score, int TotalServed, Dictionary<string, int>? IngredientsUsed = null);
+    public sealed record FinishRunRequest([Range(0, int.MaxValue)] int Score, int TotalServed, Dictionary<string, int>? IngredientsUsed = null, int TotalFled = 0, int TotalWarnings = 0);
     public sealed record FinishRunResponse(
         string RunId, 
         int Score, 
@@ -4179,7 +4207,9 @@ public sealed class GameController(
         decimal GrossRevenue = 0,
         decimal NetProfit = 0,
         int EarnedStars = 0,
-        bool TargetReached = false);
+        bool TargetReached = false,
+        int PenaltyScore = 0,
+        int EffectiveScore = 0);
     public sealed record LeaderboardItem(int Rank, string PlayerId, string DisplayName, int BestScore, string AvatarUrl);
     public sealed record LeaderboardResponse(List<LeaderboardItem> Leaders, LeaderboardItem Me);
     public sealed record PurchaseResponse(string UpgradeId, int NewLevel, int RemainingCoins);

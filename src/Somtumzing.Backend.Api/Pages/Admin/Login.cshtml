@@ -162,40 +162,6 @@
             border-color: #cbd5e0;
         }
 
-        input[type="text"],
-        input[type="password"] {
-            width: 100%;
-            padding: 12px 14px;
-            border: 1.5px solid var(--border-color);
-            border-radius: 8px;
-            font-size: 0.95rem;
-            font-weight: 500;
-            color: #2d3748;
-            background: #fcfdfd;
-            transition: all 0.2s ease;
-        }
-
-        input[type="text"]:hover,
-        input[type="password"]:hover {
-            border-color: #cbd5e0;
-        }
-
-        input[type="email"] { /* 👈 เพิ่ม selector ตัวนี้เพื่อครอบคลุมกล่องอีเมลของ ASP.NET */
-    width: 100%;
-    padding: 12px 14px;
-    border: 1.5px solid var(--border-color);
-    border-radius: 8px;
-    font-size: 0.95rem;
-    font-weight: 500;
-    color: #2d3748;
-    background: #fcfdfd;
-    transition: all 0.2s ease;
-}
-
-input[type="email"]:hover { /* 👈 เพิ่มตรงนี้สำหรับการ Hover ด้วย */
-    border-color: #cbd5e0;
-}
-
         input:focus {
             outline: none;
             border-color: var(--primary-color);
@@ -345,14 +311,6 @@ input[type="email"]:hover { /* 👈 เพิ่มตรงนี้สำห�
         </div>
 
         <div class="brand-logo-area">
-            <!-- <svg class="brand-logo" viewBox="0 0 100 100" width="80" height="80">
-                <ellipse cx="50" cy="72" rx="34" ry="12" fill="rgba(0,0,0,0.06)"/>
-                <path d="M22 36 C22 28, 78 28, 78 36 L68 76 C66 82, 34 82, 32 76 Z" fill="#e64a19" stroke="#3d2314" stroke-width="2.2"/>
-                <ellipse cx="50" cy="36" rx="26" ry="6" fill="#ff763b" stroke="#3d2314" stroke-width="1.8"/>
-                <path d="M52 14 L68 54 C70 58, 62 62, 58 58 L46 22 Z" fill="#8d6e63" stroke="#3d2314" stroke-width="2"/>
-                <path d="M12 45 Q5 40 22 25 Q28 20 18 35 Z" fill="#c62828" stroke="#3d2314" stroke-width="1.5"/>
-                <path d="M25 22 Q27 15 22 18" fill="none" stroke="#2e7d32" stroke-width="1.5"/>
-            </svg> -->
             <img src="~/images/logo.png" alt="Somtumzing Logo" class="brand-logo" />
             <h1>Somtumzing Back Office</h1>
             <p class="subtitle">Sign in to manage your mobile food empire</p>
