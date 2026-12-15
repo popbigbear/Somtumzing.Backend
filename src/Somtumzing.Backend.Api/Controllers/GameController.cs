@@ -661,7 +661,7 @@ public sealed class GameController(
                 TotalServed: user.TotalServed,
                 Upgrades: await database.GetPlayerUpgradeLevelsAsync(playerPk, cancellationToken),
                 CreatedAt: user.CreatedAtUtc.ToString("yyyy-MM-ddTHH:mm:ss") + "Z",
-                AvatarUrl: "/assets/images/avatars/default.png",
+                AvatarUrl: user.AvatarUrl ?? "/assets/images/avatars/default.png",
                 RunsPlayed: user.RunsPlayed);
 
             return Ok(new ClaimAchievementResponse(
@@ -1385,7 +1385,7 @@ public sealed class GameController(
             PlayerId: $"p_{currentPlayer.Id:N}".Substring(0, 12),
             DisplayName: currentPlayer.DisplayName ?? currentPlayer.UserName ?? "ร้านใหม่",
             BestScore: currentPlayer.BestScore,
-            AvatarUrl: "/assets/images/avatars/default.png"
+            AvatarUrl: currentPlayer.AvatarUrl ?? "/assets/images/avatars/default.png"
         );
 
         return Ok(new LeaderboardResponse(leaders, me));
@@ -1760,7 +1760,7 @@ public sealed class GameController(
             TotalServed: user.TotalServed,
             Upgrades: await database.GetPlayerUpgradeLevelsAsync(userId.Value, cancellationToken),
             CreatedAt: user.CreatedAtUtc.ToString("yyyy-MM-ddTHH:mm:ss") + "Z",
-            AvatarUrl: "/assets/images/avatars/default.png",
+            AvatarUrl: user.AvatarUrl ?? "/assets/images/avatars/default.png",
             RunsPlayed: user.RunsPlayed));
     }
 
@@ -1806,7 +1806,7 @@ public sealed class GameController(
                 CreatedAt: user.CreatedAtUtc.ToString("yyyy-MM-ddTHH:mm:ss.fffZ"),
                 JoinedDays: joinedDays,
                 RunsPlayed: user.RunsPlayed,
-                AvatarUrl: "/assets/images/avatars/default.png");
+                AvatarUrl: user.AvatarUrl ?? "/assets/images/avatars/default.png");
 
             logger.LogInformation(GameEvent, "Init profile fetched successfully for player {PlayerId}", userId);
 

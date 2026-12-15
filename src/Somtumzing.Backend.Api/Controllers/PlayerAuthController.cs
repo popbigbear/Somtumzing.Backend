@@ -32,6 +32,13 @@ public sealed class PlayerAuthController(
     // เพิ่ม EventId สำหรับ Player Profile เพื่อแก้ปัญหา error CS0103
     private static readonly EventId PlayerProfileEvent = new(1005, "PlayerProfileEvent");
 
+    // รูปโปรไฟล์ที่ผู้เล่นเลือกได้ (ตรงกับ AVATAR_OPTIONS ฝั่ง frontend) — เก็บ key ลง AvatarUrl ใน DB, "default" = ล้างกลับรูปเริ่มต้น
+    private static readonly HashSet<string> AllowedAvatarKeys = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "profile-01", "profile-02", "profile-03", "profile-04", "profile-05", "profile-06",
+        "profile-07", "profile-08", "profile-09", "profile-10", "profile-11", "profile-12",
+    };
+
     [HttpPost("createGuest")]
     [EnableRateLimiting("guest-bootstrap")]
     public async Task<ActionResult<AuthSessionResponse>> CreateGuest(CancellationToken cancellationToken)
@@ -247,7 +254,7 @@ public sealed class PlayerAuthController(
                     TotalServed: user.TotalServed,
                     Upgrades: await database.GetPlayerUpgradeLevelsAsync(user.Id, cancellationToken),
                     CreatedAt: user.CreatedAtUtc.ToString("yyyy-MM-ddTHH:mm:ss.fffZ"),
-                    AvatarUrl: "/assets/images/avatars/default.png"
+                    AvatarUrl: user.AvatarUrl ?? "/assets/images/avatars/default.png"
                 )));
         }
         catch (Exception ex)
@@ -580,7 +587,7 @@ public sealed class PlayerAuthController(
                     TotalServed: user.TotalServed,
                     Upgrades: await database.GetPlayerUpgradeLevelsAsync(user.Id, cancellationToken),
                     CreatedAt: user.CreatedAtUtc.ToString("yyyy-MM-ddTHH:mm:ss.fffZ"),
-                    AvatarUrl: "/assets/images/avatars/default.png"
+                    AvatarUrl: user.AvatarUrl ?? "/assets/images/avatars/default.png"
                 )));
         }
         catch (Exception ex)
@@ -678,7 +685,7 @@ public sealed class PlayerAuthController(
                     TotalServed: user.TotalServed,
                     Upgrades: await database.GetPlayerUpgradeLevelsAsync(user.Id, cancellationToken),
                     CreatedAt: user.CreatedAtUtc.ToString("yyyy-MM-ddTHH:mm:ss.fffZ"),
-                    AvatarUrl: "/assets/images/avatars/default.png"
+                    AvatarUrl: user.AvatarUrl ?? "/assets/images/avatars/default.png"
                 )));
         }
         catch (Exception ex)
@@ -711,14 +718,14 @@ public sealed class PlayerAuthController(
         [FromBody] UpdateDisplayNameRequest request,
         CancellationToken cancellationToken)
     {
-        if (request.DisplayName is null && request.Email is null && request.Pin is null)
+        if (request.DisplayName is null && request.Email is null && request.Pin is null && request.AvatarKey is null)
         {
             return ValidationProblem(new ValidationProblemDetails(ModelState)
             {
                 Type = "https://tools.ietf.org/html/rfc7807",
                 Title = "Bad Request",
                 Status = StatusCodes.Status400BadRequest,
-                Detail = "ต้องระบุชื่อร้าน อีเมล หรือ PIN อย่างน้อยหนึ่งรายการ"
+                Detail = "ต้องระบุชื่อร้าน อีเมล PIN หรือรูปโปรไฟล์อย่างน้อยหนึ่งรายการ"
             });
         }
 
@@ -776,6 +783,32 @@ public sealed class PlayerAuthController(
             }
             user.DisplayName = trimmedName;
             changed = true;
+        }
+
+        // รูปโปรไฟล์ที่ผู้เล่นเลือกเอง: รับเฉพาะ key ใน allowlist (ตรงกับรูปในโฟลเดอร์ profiles ฝั่ง frontend) — "default" = ล้างกลับรูปเริ่มต้น
+        if (request.AvatarKey is not null)
+        {
+            var avatarKey = request.AvatarKey.Trim();
+            if (string.Equals(avatarKey, "default", StringComparison.OrdinalIgnoreCase))
+            {
+                user.AvatarUrl = null;
+                changed = true;
+            }
+            else if (AllowedAvatarKeys.Contains(avatarKey))
+            {
+                user.AvatarUrl = avatarKey.ToLowerInvariant();
+                changed = true;
+            }
+            else
+            {
+                return ValidationProblem(new ValidationProblemDetails(ModelState)
+                {
+                    Type = "https://tools.ietf.org/html/rfc7807",
+                    Title = "Bad Request",
+                    Status = StatusCodes.Status400BadRequest,
+                    Detail = "รูปโปรไฟล์ไม่ถูกต้อง"
+                });
+            }
         }
 
         if (!string.IsNullOrWhiteSpace(request.Email))
@@ -1022,7 +1055,8 @@ public sealed class PlayerAuthController(
     public sealed record UpdateDisplayNameRequest(
         string? DisplayName = null,
         string? Email = null,
-        string? Pin = null);
+        string? Pin = null,
+        string? AvatarKey = null);
 
     public sealed class RefreshRequest
     {

@@ -242,7 +242,7 @@ public sealed class MissionsController(
                 CreatedAt: user.CreatedAtUtc.ToString("yyyy-MM-ddTHH:mm:ss.fffZ"),
                 JoinedDays: Math.Max(1, (int)(DateTimeOffset.UtcNow - user.CreatedAtUtc).TotalDays),
                 RunsPlayed: 0,
-                AvatarUrl: "/assets/images/avatars/default.png");
+                AvatarUrl: user.AvatarUrl ?? "/assets/images/avatars/default.png");
 
             return Ok(new ClaimMissionResponse(
                 Player: updatedPlayer,
