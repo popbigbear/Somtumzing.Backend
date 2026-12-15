@@ -7,6 +7,7 @@ using Somtumzing.Backend.Api.Data;
 using Somtumzing.Backend.Api.Models;
 using System.Data.Common;
 using System.Text.Json;
+using Npgsql;
 
 
 namespace Somtumzing.Backend.Api.Controllers;
@@ -2843,6 +2844,21 @@ public sealed class GameController(
         return result;
     }
 
+    // จับเฉพาะกรณีชน unique (SessionPK, EventSequence) ใน ChaosEventInstances — เงื่อนไข race ของ trigger พร้อมกัน ไม่ใช่ข้อมูลเสียหายทั่วไป
+    private static bool IsChaosEventSequenceConflict(Exception exception)
+    {
+        for (var current = exception; current is not null; current = current.InnerException)
+        {
+            if (current is PostgresException postgres
+                && postgres.SqlState == "23505"
+                && postgres.ConstraintName == "IX_ChaosEventInstances_SessionPK_EventSequence")
+            {
+                return true;
+            }
+        }
+        return false;
+    }
+
     // อ่าน sabotageCardKey จาก ActiveEffects ของ ChaosEventDefinition (mapping chaos -> การ์ด debuff)
     private static string? ParseSabotageCardKey(string? activeEffects)
     {
@@ -3751,11 +3767,14 @@ public sealed class GameController(
             if (activeSession is null)
                 return Ok(new ChaosEventsResponse(new List<ChaosEventItem>()));
 
-            // ดึงอุปสรรคที่ยังไม่ถูก resolve
+            // ดึงอุปสรรคที่ยังไม่ถูก resolve และยังไม่เลยเวลาตอบสนอง (instance เก่าที่หมดเวลาจะไม่ถูก mark EXPIRED จนกว่าจะมีคนกดตอบ
+            // ถ้าไม่กรองตรงนี้ client จะเห็น popup เก่าค้างข้ามรอบ/ข้ามการกลับเข้าเกม และกดตอบเจอ 409 expired)
+            var now = DateTimeOffset.UtcNow;
             var instances = await database.ChaosEventInstances
                 .AsNoTracking()
                 .Where(i => i.SessionPK == activeSession.PK &&
-                            (i.Status == "WARNING" || i.Status == "ACTIVE"))
+                            (i.Status == "WARNING" || i.Status == "ACTIVE") &&
+                            (i.RespondByDate == null || i.RespondByDate > now))
                 .OrderBy(i => i.EventSequence)
                 .ToListAsync(cancellationToken);
 
@@ -3926,82 +3945,102 @@ public sealed class GameController(
             if (def is null)
                 return NotFound(new ProblemDetails { Title = "Not Found", Detail = $"Event definition '{request.EventKey}' not found." });
 
-            // คำนวณ sequence ถัดไป
-            var maxSeq = await database.ChaosEventInstances
-                .Where(i => i.SessionPK == session.PK)
-                .MaxAsync(i => (int?)i.EventSequence, cancellationToken) ?? 0;
-
-            var now = DateTimeOffset.UtcNow;
-            var instance = new ChaosEventInstance
+            // คำนวณ sequence ถัดไป — trigger พร้อมกันหลายตัว (เช่น frontend ยิงหลาย event ใน loop เดียว) อ่าน MAX เดียวกันแล้วชน unique (SessionPK, EventSequence)
+            // วิธีแก้: ลองบันทึก และถ้าชน 23505 ของ index นี้ให้ detach ของที่เพิ่งสร้างในรอบนี้ทิ้ง แล้วคำนวณ MAX ใหม่สูงสุด 5 ครั้ง
+            ChaosEventInstance? instance = null;
+            for (var attempt = 1; attempt <= 5; attempt++)
             {
-                PK = Guid.NewGuid(),
-                Code = $"CE_{Guid.NewGuid():N}".Substring(0, 16),
-                Status = "ACTIVE",
-                SessionPK = session.PK,
-                DefinitionPK = def.PK,
-                EventSequence = maxSeq + 1,
-                TriggeredDate = now,
-                RespondByDate = def.ResponseWindowSeconds.HasValue
-                    ? now.AddSeconds((double)def.ResponseWindowSeconds.Value)
-                    : null,
-                EffectSnapshot = def.ActiveEffects,
-                SourceType = "RUN",
-                SourceCode = runId,
-                CreatedDate = now,
-                UpdatedDate = now
-            };
-            database.ChaosEventInstances.Add(instance);
+                var maxSeq = await database.ChaosEventInstances
+                    .Where(i => i.SessionPK == session.PK)
+                    .MaxAsync(i => (int?)i.EventSequence, cancellationToken) ?? 0;
 
-            // ผูก chaos เข้า attribute debuff: ถ้า definition มี sabotageCardKey ให้สร้าง RunCardInstance ให้อัตโนมัติ
-            var mappedCardKey = ParseSabotageCardKey(def.ActiveEffects);
-            if (!string.IsNullOrWhiteSpace(mappedCardKey))
-            {
-                var mappedCard = await database.SabotageCards
-                    .AsNoTracking()
-                    .Where(c => c.CardKey == mappedCardKey && c.Status == "PUBLISHED")
-                    .OrderBy(c => c.RulesetKey == "DEFAULT" ? 0 : 1)
-                    .FirstOrDefaultAsync(cancellationToken);
-
-                if (mappedCard is not null)
+                var now = DateTimeOffset.UtcNow;
+                instance = new ChaosEventInstance
                 {
-                    // กัน debuff ซ้อนใบเดียวกันที่ยัง active อยู่ (trigger ซ้ำไม่ stack)
-                    var alreadyActive = await database.RunCardInstances
+                    PK = Guid.NewGuid(),
+                    Code = $"CE_{Guid.NewGuid():N}".Substring(0, 16),
+                    Status = "ACTIVE",
+                    SessionPK = session.PK,
+                    DefinitionPK = def.PK,
+                    EventSequence = maxSeq + 1,
+                    TriggeredDate = now,
+                    RespondByDate = def.ResponseWindowSeconds.HasValue
+                        ? now.AddSeconds((double)def.ResponseWindowSeconds.Value)
+                        : null,
+                    EffectSnapshot = def.ActiveEffects,
+                    SourceType = "RUN",
+                    SourceCode = runId,
+                    CreatedDate = now,
+                    UpdatedDate = now
+                };
+                database.ChaosEventInstances.Add(instance);
+
+                // ผูก chaos เข้า attribute debuff: ถ้า definition มี sabotageCardKey ให้สร้าง RunCardInstance ให้อัตโนมัติ
+                var mappedCardKey = ParseSabotageCardKey(def.ActiveEffects);
+                if (!string.IsNullOrWhiteSpace(mappedCardKey))
+                {
+                    var mappedCard = await database.SabotageCards
                         .AsNoTracking()
-                        .AnyAsync(i => i.SessionPK == session.PK
-                            && i.SabotageCardPK == mappedCard.PK
-                            && i.Status == "ACTIVE"
-                            && (i.ExpiresAt == null || i.ExpiresAt > now), cancellationToken);
+                        .Where(c => c.CardKey == mappedCardKey && c.Status == "PUBLISHED")
+                        .OrderBy(c => c.RulesetKey == "DEFAULT" ? 0 : 1)
+                        .FirstOrDefaultAsync(cancellationToken);
 
-                    if (!alreadyActive)
+                    if (mappedCard is not null)
                     {
-                        var mods = await database.SabotageCardAttributeMods
+                        // กัน debuff ซ้อนใบเดียวกันที่ยัง active อยู่ (trigger ซ้ำไม่ stack)
+                        var alreadyActive = await database.RunCardInstances
                             .AsNoTracking()
-                            .Where(m => m.SabotageCardPK == mappedCard.PK && m.Status == "ACTIVE")
-                            .ToListAsync(cancellationToken);
-                        var snapshot = JsonSerializer.Serialize(mods.Select(m => new { attributeKey = m.AttributeKey, modType = m.ModType, value = m.Value }));
+                            .AnyAsync(i => i.SessionPK == session.PK
+                                && i.SabotageCardPK == mappedCard.PK
+                                && i.Status == "ACTIVE"
+                                && (i.ExpiresAt == null || i.ExpiresAt > now), cancellationToken);
 
-                        database.RunCardInstances.Add(new RunCardInstance
+                        if (!alreadyActive)
                         {
-                            PK = Guid.NewGuid(),
-                            Code = $"RCI_{Guid.NewGuid():N}".Substring(0, 16),
-                            Status = "ACTIVE",
-                            SessionPK = session.PK,
-                            SabotageCardPK = mappedCard.PK,
-                            PlayedByUserPK = userId.Value,
-                            PlayedAt = now,
-                            // หมดอายุตาม EffectDurationSeconds ของการ์ด (ResponseWindow เป็นแค่เส้นตายการตอบ chaos คนละความหมายกัน)
-                            ExpiresAt = mappedCard.EffectDurationSeconds > 0 ? now.AddSeconds((double)mappedCard.EffectDurationSeconds) : null,
-                            EffectSnapshot = snapshot,
-                            CreatedDate = now,
-                            UpdatedDate = now
-                        });
-                        logger.LogInformation(GameEvent, "Chaos {EventKey} applied attribute debuff card {CardKey} in session {SessionPK}",
-                            def.EventKey, mappedCard.CardKey, session.PK);
+                            var mods = await database.SabotageCardAttributeMods
+                                .AsNoTracking()
+                                .Where(m => m.SabotageCardPK == mappedCard.PK && m.Status == "ACTIVE")
+                                .ToListAsync(cancellationToken);
+                            var snapshot = JsonSerializer.Serialize(mods.Select(m => new { attributeKey = m.AttributeKey, modType = m.ModType, value = m.Value }));
+
+                            database.RunCardInstances.Add(new RunCardInstance
+                            {
+                                PK = Guid.NewGuid(),
+                                Code = $"RCI_{Guid.NewGuid():N}".Substring(0, 16),
+                                Status = "ACTIVE",
+                                SessionPK = session.PK,
+                                SabotageCardPK = mappedCard.PK,
+                                PlayedByUserPK = userId.Value,
+                                PlayedAt = now,
+                                // หมดอายุตาม EffectDurationSeconds ของการ์ด (ResponseWindow เป็นแค่เส้นตายการตอบ chaos คนละความหมายกัน)
+                                ExpiresAt = mappedCard.EffectDurationSeconds > 0 ? now.AddSeconds((double)mappedCard.EffectDurationSeconds) : null,
+                                EffectSnapshot = snapshot,
+                                CreatedDate = now,
+                                UpdatedDate = now
+                            });
+                            logger.LogInformation(GameEvent, "Chaos {EventKey} applied attribute debuff card {CardKey} in session {SessionPK}",
+                                def.EventKey, mappedCard.CardKey, session.PK);
+                        }
                     }
                 }
-            }
 
-            await database.SaveChangesAsync(cancellationToken);
+                try
+                {
+                    await database.SaveChangesAsync(cancellationToken);
+                    break;
+                }
+                catch (DbUpdateException ex) when (attempt < 5 && IsChaosEventSequenceConflict(ex))
+                {
+                    foreach (var entry in database.ChangeTracker.Entries()
+                        .Where(e => e.State == EntityState.Added && (e.Entity is ChaosEventInstance || e.Entity is RunCardInstance))
+                        .ToList())
+                    {
+                        entry.State = EntityState.Detached;
+                    }
+                    instance = null;
+                    logger.LogInformation(GameEvent, "Chaos trigger sequence conflict for session {SessionPK} (attempt {Attempt}) — retrying", session.PK, attempt);
+                }
+            }
 
             // คำนวณ effective attributes หลังสร้าง debuff แล้ว (เหมือน PlayCard) ให้ frontend sync HUD ตอน popup เด้ง
             var attributes = await ComputeEffectiveAttributesAsync(userId.Value, session.PK, cancellationToken);
@@ -4011,7 +4050,7 @@ public sealed class GameController(
                 request.EventKey, userId, runId);
 
             return Ok(new ChaosEventTriggerResponse(
-                InstanceId: instance.PK,
+                InstanceId: instance!.PK,
                 EventKey: def.EventKey,
                 DisplayName: def.DisplayName,
                 Status: instance.Status,

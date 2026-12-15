@@ -910,6 +910,8 @@ public sealed class GameDbContext(DbContextOptions<GameDbContext> options)
         ConfigureRecord<RunCardInstance>(builder, "RunCardInstances", "RunCardInstance", "F", "ACTIVE", "REMOVED");
         builder.Entity<RunCardInstance>(entity =>
         {
+            // คอลัมน์จริงเป็น JSONB (create_player_attributes.sql) — ไม่ตั้ง HasColumnType จะถูก map เป็น text แล้ว INSERT ไม่ผ่าน (42804)
+            entity.Property(row => row.EffectSnapshot).HasColumnType("jsonb").IsRequired();
             entity.HasIndex(row => row.SessionPK);
             entity.HasOne<GameSession>().WithMany().HasForeignKey(row => row.SessionPK)
                 .OnDelete(DeleteBehavior.Restrict);
