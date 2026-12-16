@@ -1,0 +1,185 @@
+@page
+@model Somtumzing.Backend.Api.Pages.Admin.NotificationsModel
+@{
+    ViewData["Title"] = "แจ้งเตือนผู้เล่น";
+    var nowUtc = DateTimeOffset.UtcNow;
+}
+
+<div class="section-header">
+    <div>
+        <div class="section-title">แจ้งเตือนผู้เล่น</div>
+        <div class="section-subtitle">ส่งข้อความประกาศถึงผู้เล่นทั้งหมด แบ่งกลุ่มตามประเภท/เลเวล และกำหนดเวลาส่งได้</div>
+    </div>
+</div>
+
+<div class="card mb-3">
+    <div class="card-body">
+        <form method="post" asp-page-handler="Send">
+            <div asp-validation-summary="All" role="alert"></div>
+            <div class="form-grid">
+                <div class="form-group">
+                    <label asp-for="Input.Title" class="form-label">หัวข้อแจ้งเตือน</label>
+                    <input asp-for="Input.Title" placeholder="เช่น ปรับปรุงเซิร์ฟเวอร์ประจำสัปดาห์" maxlength="256" />
+                </div>
+                <div class="form-group">
+                    <label asp-for="Input.Kind" class="form-label">ประเภทแจ้งเตือน</label>
+                    <select asp-for="Input.Kind">
+                        <option value="system">ประกาศระบบ (system)</option>
+                        <option value="announcement">ประกาศทั่วไป (announcement)</option>
+                        <option value="event">อีเวนต์ (event)</option>
+                        <option value="reward">รางวัล (reward)</option>
+                        <option value="update">อัปเดตเกม (update)</option>
+                        <option value="game">ข้อความในเกม (game)</option>
+                    </select>
+                </div>
+                <div class="form-group">
+                    <label asp-for="Input.Audience" class="form-label">ส่งถึงผู้เล่น</label>
+                    <select asp-for="Input.Audience">
+                        <option value="ALL">ทั้งหมด (@Model.TotalPlayers.ToString("N0") คน)</option>
+                        <option value="GUEST">เฉพาะ Guest (@Model.GuestPlayers.ToString("N0") คน)</option>
+                        <option value="MEMBER">เฉพาะสมาชิก (@Model.MemberPlayers.ToString("N0") คน)</option>
+                    </select>
+                </div>
+                <div class="form-group">
+                    <label asp-for="Input.MinLevel" class="form-label">เลเวลต่ำสุด (เว้นว่าง = ไม่จำกัด)</label>
+                    <input asp-for="Input.MinLevel" type="number" min="1" placeholder="เช่น 5" />
+                </div>
+                <div class="form-group">
+                    <label asp-for="Input.MaxLevel" class="form-label">เลเวลสูงสุด (เว้นว่าง = ไม่จำกัด)</label>
+                    <input asp-for="Input.MaxLevel" type="number" min="1" placeholder="เช่น 20" />
+                </div>
+                <div class="form-group">
+                    <label class="form-label">รูปแบบการส่ง</label>
+                    <label style="display: block; margin-bottom: 6px;">
+                        <input type="radio" name="Input.ScheduleMode" value="now" id="scheduleNow" checked="@(Model.Input.ScheduleMode != "scheduled")" /> ส่งทันที
+                    </label>
+                    <label style="display: block;">
+                        <input type="radio" name="Input.ScheduleMode" value="scheduled" id="scheduleLater" checked="@(Model.Input.ScheduleMode == "scheduled")" /> ตั้งเวลาส่ง
+                    </label>
+                </div>
+                <div class="form-group">
+                    <label asp-for="Input.ScheduledAt" class="form-label">วันเวลาส่ง (UTC)</label>
+                    <input asp-for="Input.ScheduledAt" type="datetime-local" id="scheduledAtInput" disabled="@(Model.Input.ScheduleMode != "scheduled")" />
+                </div>
+                <div class="form-group" style="grid-column: 1 / -1;">
+                    <label asp-for="Input.Description" class="form-label">เนื้อความแจ้งเตือน</label>
+                    <textarea asp-for="Input.Description" rows="4" maxlength="1024" placeholder="ข้อความที่จะแสดงให้ผู้เล่นเห็นในเกม..."></textarea>
+                </div>
+            </div>
+            <div style="margin-top: 16px;">
+                <button type="submit" class="btn btn-primary">
+                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M22 2L11 13"/><path d="M22 2l-7 20-4-9-9-4 20-7z"/></svg>
+                    ส่งแจ้งเตือน
+                </button>
+            </div>
+        </form>
+    </div>
+</div>
+
+<div class="card">
+    <div class="card-body" style="padding: 0;">
+        @if (Model.Campaigns.Count == 0)
+        {
+            <div class="empty-state">
+                <div class="empty-state-icon">
+                    <svg width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><line x1="8.59" y1="13.51" x2="15.42" y2="17.49"/><line x1="15.41" y1="6.51" x2="8.59" y2="10.49"/></svg>
+                </div>
+                <p class="empty-state-text">ยังไม่มีประวัติการส่งแจ้งเตือนจากหน้านี้</p>
+            </div>
+        }
+        else
+        {
+            <div class="table-wrapper" style="border: none;">
+                <table>
+                    <thead>
+                        <tr>
+                            <th>วันที่สร้าง (UTC)</th>
+                            <th>หัวข้อ</th>
+                            <th>กลุ่มเป้าหมาย</th>
+                            <th>ช่วงเลเวล</th>
+                            <th>ประเภท</th>
+                            <th>เวลาส่ง (UTC)</th>
+                            <th>ผู้รับ</th>
+                            <th>อ่านแล้ว</th>
+                            <th>การจัดการ</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        @foreach (var campaign in Model.Campaigns)
+                        {
+                            var isFutureScheduled = campaign.ScheduledAtUtc is { } scheduled && scheduled > nowUtc;
+                            var audienceLabel = campaign.TargetAudience switch
+                            {
+                                "GUEST" => "Guest",
+                                "MEMBER" => "สมาชิก",
+                                _ => "ทั้งหมด"
+                            };
+                            var levelLabel = campaign.MinLevel is { } min && campaign.MaxLevel is { } max
+                                ? $"{min}–{max}"
+                                : campaign.MinLevel is { } minOnly ? $"ตั้งแต่ {minOnly}"
+                                : campaign.MaxLevel is { } maxOnly ? $"ถึง {maxOnly}"
+                                : "ทุกเลเวล";
+                            <tr>
+                                <td class="text-sm" style="white-space: nowrap;">@campaign.CreatedDate.ToString("yyyy-MM-dd HH:mm")</td>
+                                <td>
+                                    <div class="font-bold">@campaign.Title</div>
+                                    <div class="text-xs text-muted">@campaign.Kind</div>
+                                </td>
+                                <td><span class="badge badge-neutral">@audienceLabel</span></td>
+                                <td class="text-sm">@levelLabel</td>
+                                <td class="text-sm">@campaign.Kind</td>
+                                <td class="text-sm" style="white-space: nowrap;">
+                                    @if (campaign.ScheduledAtUtc is { } sendAt)
+                                    {
+                                        if (sendAt > nowUtc)
+                                        {
+                                            <span class="badge badge-warning">รอส่ง @sendAt.ToString("yyyy-MM-dd HH:mm")</span>
+                                        }
+                                        else
+                                        {
+                                            @sendAt.ToString("yyyy-MM-dd HH:mm")
+                                        }
+                                    }
+                                    else
+                                    {
+                                        <span>ส่งทันที</span>
+                                    }
+                                </td>
+                                <td><span class="font-bold">@campaign.RecipientCount.ToString("N0")</span></td>
+                                <td class="text-sm">@campaign.ReadCount.ToString("N0")</td>
+                                <td>
+                                    @if (isFutureScheduled)
+                                    {
+                                        <form method="post" asp-page-handler="CancelCampaign" asp-route-campaignId="@campaign.CampaignId" onsubmit="return confirm('ยกเลิกแจ้งเตือนนี้? ผู้เล่นจะยังไม่เห็นข้อความ');">
+                                            <button type="submit" class="btn btn-danger btn-sm">ยกเลิก</button>
+                                        </form>
+                                    }
+                                    else
+                                    {
+                                        <span class="text-xs text-muted">—</span>
+                                    }
+                                </td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            </div>
+        }
+    </div>
+</div>
+
+@section Scripts {
+    <script>
+        const scheduleNow = document.getElementById('scheduleNow');
+        const scheduleLater = document.getElementById('scheduleLater');
+        const scheduledAtInput = document.getElementById('scheduledAtInput');
+
+        function syncScheduleInput() {
+            scheduledAtInput.disabled = !scheduleLater.checked;
+        }
+
+        scheduleNow.addEventListener('change', syncScheduleInput);
+        scheduleLater.addEventListener('change', syncScheduleInput);
+        syncScheduleInput();
+    </script>
+}

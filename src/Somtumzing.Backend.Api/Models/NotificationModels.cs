@@ -8,6 +8,7 @@ public class AppNotification
     public string Kind { get; set; } = string.Empty; // "system" | "game" | "reward"
     public bool Read { get; set; }
     public DateTime CreatedAt { get; set; }
+    public DateTime? ScheduledAt { get; set; }
 }
 
 public class NotificationsResponse

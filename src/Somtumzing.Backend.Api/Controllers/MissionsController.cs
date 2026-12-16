@@ -101,43 +101,69 @@ public sealed class MissionsController(
             if (user is null) return UnauthorizedProblem();
             if (user.IsSuspended) return ForbiddenProblem();
 
-            // 1. ดึงรายการภารกิจจากฐานข้อมูลของผู้เล่น
+            // 1. ดึงรายการภารกิจของผู้เล่น
             var playerMissions = await database.PlayerMissions
                 .Where(m => m.PlayerPK == userId.Value)
                 .ToListAsync(cancellationToken);
 
-            // 2. หากผู้เล่นยังไม่มีข้อมูลภารกิจเริ่มต้น ให้สร้าง Mission พื้นฐานให้ (เช่น "serve-10")
+            // 2. ดึงข้อมูล master missions สำหรับอ้างอิงชื่อ/คำอธิบาย/รางวัลจริง
+            var masterMissions = await database.Missions
+                .AsNoTracking()
+                .Where(m => m.Status == "ACTIVE")
+                .ToDictionaryAsync(m => m.MissionKey, cancellationToken);
+
+            // 3. หากผู้เล่นยังไม่มีข้อมูลภารกิจ ให้สร้างจาก master missions ทั้งหมด
             if (playerMissions.Count == 0)
             {
-                var initialMission = new PlayerMission
+                foreach (var master in masterMissions.Values)
                 {
-                    PK = Guid.NewGuid(),
-                    PlayerPK = userId.Value,
-                    MissionKey = "serve-10",
-                    Progress = 0,
-                    TargetValue = 10,
-                    IsClaimed = false,
-                    CreatedDate = DateTimeOffset.UtcNow,
-                    UpdatedDate = DateTimeOffset.UtcNow,
-                    Status = "ACTIVE"
-                };
-
-                database.PlayerMissions.Add(initialMission);
+                    database.PlayerMissions.Add(new PlayerMission
+                    {
+                        PK = Guid.NewGuid(),
+                        Code = $"PLM_{Guid.NewGuid():N}".Substring(0, 16),
+                        PlayerPK = userId.Value,
+                        MissionKey = master.MissionKey,
+                        Progress = 0,
+                        TargetValue = 10,
+                        IsCompleted = false,
+                        IsClaimed = false,
+                        Status = "ACTIVE",
+                        CreatedDate = DateTimeOffset.UtcNow,
+                        UpdatedDate = DateTimeOffset.UtcNow
+                    });
+                }
                 await database.SaveChangesAsync(cancellationToken);
-                playerMissions.Add(initialMission);
+                playerMissions = await database.PlayerMissions
+                    .Where(m => m.PlayerPK == userId.Value)
+                    .ToListAsync(cancellationToken);
             }
 
-            // 3. แมปข้อมูลส่งกลับตาม Response Schema ที่กำหนด
-            var missionItems = playerMissions.Select(m => new MissionItem(
-                Id: m.MissionKey,
-                Title: GetMissionTitle(m.MissionKey),
-                Description: GetMissionDescription(m.MissionKey),
-                Progress: m.Progress,
-                Target: m.TargetValue,
-                RewardCoins: 75,
-                Claimed: m.IsClaimed,
-                ImageUrl: "/assets/images/missions/default.png"
-            )).ToList();
+            // 4. แมปข้อมูลส่งกลับ (ดึง RewardCoins/Title/Description/ImageUrl จาก master table ถ้ามี)
+            var missionItems = playerMissions.Select(m =>
+            {
+                var rewardCoins = masterMissions.TryGetValue(m.MissionKey, out var master)
+                    ? master.RewardCoins
+                    : 75;
+                var title = masterMissions.TryGetValue(m.MissionKey, out master) && !string.IsNullOrEmpty(master.Title)
+                    ? master.Title
+                    : GetMissionTitle(m.MissionKey);
+                var description = masterMissions.TryGetValue(m.MissionKey, out master) && !string.IsNullOrEmpty(master.Description)
+                    ? master.Description
+                    : GetMissionDescription(m.MissionKey);
+                var imageUrl = masterMissions.TryGetValue(m.MissionKey, out master) && !string.IsNullOrEmpty(master.ImageUrl)
+                    ? master.ImageUrl
+                    : "/assets/images/missions/default.png";
+
+                return new MissionItem(
+                    Id: m.MissionKey,
+                    Title: title,
+                    Description: description,
+                    Progress: m.Progress,
+                    Target: m.TargetValue,
+                    RewardCoins: rewardCoins,
+                    Claimed: m.IsClaimed,
+                    ImageUrl: imageUrl);
+            }).ToList();
 
             logger.LogInformation(MissionsEvent, "Missions fetched successfully for player {PlayerId}", userId);
 
@@ -221,7 +247,12 @@ public sealed class MissionsController(
                     Message: "รับรางวัลภารกิจไปแล้ว"));
             }
 
-            const int rewardCoins = 75;
+            // ดึงรางวัลเหรียญจาก master Missions table (ถ้าไม่พบให้ใช้ค่าเริ่มต้น 75)
+            var masterMission = await database.Missions
+                .AsNoTracking()
+                .SingleOrDefaultAsync(m => m.MissionKey == missionId, cancellationToken);
+            var rewardCoins = masterMission?.RewardCoins ?? 75;
+
             var oldCoins = user.Coins;
             user.Coins += rewardCoins;
             await SyncWalletBalanceAsync(playerPk, oldCoins, user.Coins, cancellationToken);
@@ -241,7 +272,7 @@ public sealed class MissionsController(
                 Upgrades: new Dictionary<string, int>(),
                 CreatedAt: user.CreatedAtUtc.ToString("yyyy-MM-ddTHH:mm:ss.fffZ"),
                 JoinedDays: Math.Max(1, (int)(DateTimeOffset.UtcNow - user.CreatedAtUtc).TotalDays),
-                RunsPlayed: 0,
+                RunsPlayed: user.RunsPlayed,
                 AvatarUrl: user.AvatarUrl ?? "/assets/images/avatars/default.png");
 
             return Ok(new ClaimMissionResponse(

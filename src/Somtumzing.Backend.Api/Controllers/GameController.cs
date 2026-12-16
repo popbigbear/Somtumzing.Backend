@@ -932,7 +932,8 @@ public sealed class GameController(
             MaxTableCapacity: stageConfig.MaxTableCapacity,
             DeliveryQueueLimit: stageConfig.DeliveryQueueLimit,
             Attributes: startAttributes,
-            Timing: startTiming));
+            Timing: startTiming,
+            BackgroundUrl: stageInfo?.BackgroundUrl));
     }
 
     // ==========================================
@@ -1300,6 +1301,21 @@ public sealed class GameController(
         await SyncWalletBalanceAsync(user.Id, oldCoins, user.Coins, cancellationToken);
         user.TotalServed += request.TotalServed;
 
+        // อัปเดตความคืบหน้าภารกิจประเภทเสิร์ฟอาหาร (serve missions) ตามจำนวนจานที่เสิร์ฟในรอบนี้
+        var playerMissionsForProgress = await database.PlayerMissions
+            .Where(pm => pm.PlayerPK == userId.Value && !pm.IsClaimed)
+            .ToListAsync(cancellationToken);
+
+        foreach (var pm in playerMissionsForProgress)
+        {
+            pm.Progress += request.TotalServed;
+            if (pm.Progress >= pm.TargetValue && !pm.IsCompleted)
+            {
+                pm.IsCompleted = true;
+            }
+            pm.UpdatedDate = DateTimeOffset.UtcNow;
+        }
+
         bool isNewBest = effectiveScore > user.BestScore;
         if (isNewBest)
         {
@@ -1333,6 +1349,9 @@ public sealed class GameController(
                 consumedIngredients[playerIng.Ingredient?.ItemKey ?? playerIng.ItemKey] = request.TotalServed;
             }
         }
+
+        // นับรอบการเล่นเมื่อจบรอบ (เก็บในโปรไฟล์ผู้เล่น แสดงในหน้า profile ของเกม)
+        user.RunsPlayed++;
 
         await database.SaveChangesAsync(cancellationToken);
 
@@ -1370,23 +1389,35 @@ public sealed class GameController(
             .SingleOrDefaultAsync(u => u.Id == userId, cancellationToken);
         if (currentPlayer is null) return UnauthorizedProblem();
 
-        // จำลองข้อมูล Leaderboard อันดับผู้เล่น
-        var leaders = new List<LeaderboardItem>
-        {
-            new(Rank: 1, PlayerId: "p_proplayer01", DisplayName: "เซียนส้มตำ", BestScore: 5420, AvatarUrl: "/assets/images/avatars/default.png"),
-            new(Rank: 2, PlayerId: "p_somtummaster", DisplayName: "ครกทองคำ", BestScore: 4890, AvatarUrl: "/assets/images/avatars/default.png"),
-            new(Rank: 3, PlayerId: "p_papayaking", DisplayName: "ราชาละมุด", BestScore: 4120, AvatarUrl: "/assets/images/avatars/default.png")
-        };
+        // ดึงอันดับผู้เล่นจริงจากฐานข้อมูล เรียงคะแนนดีที่สุดจากมากไปน้อย
+        var allPlayers = await database.Users.AsNoTracking()
+            .Where(u => !u.IsSuspended)
+            .OrderByDescending(u => u.BestScore)
+            .ThenBy(u => u.CreatedAtUtc)
+            .Select(u => new LeaderboardItem(
+                Rank: 0, // จะกำหนดอันดับในลูปถัดไป
+                PlayerId: $"p_{u.Id:N}".Substring(0, 12),
+                DisplayName: u.DisplayName ?? u.UserName ?? "ร้านใหม่",
+                BestScore: u.BestScore,
+                AvatarUrl: u.AvatarUrl ?? "/assets/images/avatars/default.png"))
+            .ToListAsync(cancellationToken);
 
-        // คำนวณอันดับของผู้เล่นปัจจุบันจาก BestScore เทียบกับ leaders
-        var myRank = leaders.Count(l => l.BestScore > currentPlayer.BestScore) + 1;
+        for (int i = 0; i < allPlayers.Count; i++)
+        {
+            var p = allPlayers[i];
+            allPlayers[i] = new LeaderboardItem(i + 1, p.PlayerId, p.DisplayName, p.BestScore, p.AvatarUrl);
+        }
+
+        var leaders = allPlayers.Take(50).ToList();
+
+        // คำนวณอันดับของผู้เล่นปัจจุบันจากผู้เล่นทั้งหมดที่มีคะแนนมากกว่า
+        var myRank = allPlayers.Count(l => l.BestScore > currentPlayer.BestScore) + 1;
         var me = new LeaderboardItem(
             Rank: myRank,
             PlayerId: $"p_{currentPlayer.Id:N}".Substring(0, 12),
             DisplayName: currentPlayer.DisplayName ?? currentPlayer.UserName ?? "ร้านใหม่",
             BestScore: currentPlayer.BestScore,
-            AvatarUrl: currentPlayer.AvatarUrl ?? "/assets/images/avatars/default.png"
-        );
+            AvatarUrl: currentPlayer.AvatarUrl ?? "/assets/images/avatars/default.png");
 
         return Ok(new LeaderboardResponse(leaders, me));
     }
@@ -2523,7 +2554,8 @@ public sealed class GameController(
                     BestStars: progress?.BestStars ?? 0,
                     TotalStars: progress?.TotalStars ?? 0,
                     BestNetProfit: progress?.BestNetProfit ?? 0,
-                    PlayerTotalStars: totalPlayerStars));
+                    PlayerTotalStars: totalPlayerStars,
+                    BackgroundUrl: stage.BackgroundUrl));
             }
 
             return Ok(new StagesResponse(stageItems));
@@ -2705,7 +2737,8 @@ public sealed class GameController(
                 TotalStarsEarned: progress?.TotalStars ?? 0,
                 BestNetProfit: progress?.BestNetProfit ?? 0,
                 PlayerTotalStars: totalPlayerStars,
-                MenuRecipes: menuRecipes);
+                MenuRecipes: menuRecipes,
+                BackgroundUrl: stage.BackgroundUrl);
 
             return Ok(response);
         }
@@ -4195,7 +4228,8 @@ public sealed class GameController(
         int MaxTableCapacity = 0,
         int DeliveryQueueLimit = 0,
         List<EffectiveAttributeItem>? Attributes = null,
-        PoundTiming? Timing = null);
+        PoundTiming? Timing = null,
+        string? BackgroundUrl = null);
     public sealed record FinishRunRequest([Range(0, int.MaxValue)] int Score, int TotalServed, Dictionary<string, int>? IngredientsUsed = null, int TotalFled = 0, int TotalWarnings = 0);
     public sealed record FinishRunResponse(
         string RunId, 
@@ -4345,7 +4379,8 @@ public sealed class GameController(
         int BestStars = 0,
         int TotalStars = 0,
         decimal BestNetProfit = 0,
-        int PlayerTotalStars = 0);
+        int PlayerTotalStars = 0,
+        string? BackgroundUrl = null);
     public sealed record StagesResponse(List<StageItem> Stages);
 
     // DTO Records สำหรับ Player Attributes (GET /api/v1/attributes)
@@ -4432,7 +4467,8 @@ public sealed class GameController(
         int TotalStarsEarned = 0,
         decimal BestNetProfit = 0,
         int PlayerTotalStars = 0,
-        List<MenuRecipeItem>? MenuRecipes = null);
+        List<MenuRecipeItem>? MenuRecipes = null,
+        string? BackgroundUrl = null);
 
     // DTO Records สำหรับ Energy Refill
     public sealed record EnergyRefillRequest(

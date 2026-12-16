@@ -223,6 +223,14 @@ namespace Somtumzing.Backend.Api.Data.Migrations
                         .HasColumnType("timestamp with time zone")
                         .HasDefaultValueSql("CURRENT_TIMESTAMP");
 
+                    b.Property<string>("DeviceId")
+                        .HasColumnType("text");
+
+                    b.Property<int>("Diamonds")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer")
+                        .HasDefaultValue(30);
+
                     b.Property<string>("DisplayName")
                         .HasColumnType("text");
 
@@ -236,8 +244,16 @@ namespace Somtumzing.Backend.Api.Data.Migrations
                     b.Property<int>("Energy")
                         .HasColumnType("integer");
 
+                    b.Property<bool>("IsMember")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("boolean")
+                        .HasDefaultValue(false);
+
                     b.Property<bool>("IsSuspended")
                         .HasColumnType("boolean");
+
+                    b.Property<DateTimeOffset?>("LastEnergyRecoveryAt")
+                        .HasColumnType("timestamp with time zone");
 
                     b.Property<bool>("LockoutEnabled")
                         .HasColumnType("boolean");
@@ -261,6 +277,16 @@ namespace Somtumzing.Backend.Api.Data.Migrations
 
                     b.Property<bool>("PhoneNumberConfirmed")
                         .HasColumnType("boolean");
+
+                    b.Property<string>("PinHash")
+                        .HasMaxLength(256)
+                        .HasColumnType("character varying(256)");
+
+                    b.Property<DateTimeOffset?>("PolicyAcceptedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("PolicyVersion")
+                        .HasColumnType("text");
 
                     b.Property<int>("RunsPlayed")
                         .HasColumnType("integer");
@@ -310,6 +336,10 @@ namespace Somtumzing.Backend.Api.Data.Migrations
                         .IsUnique();
 
                     b.HasIndex("CreatedBy");
+
+                    b.HasIndex("Email")
+                        .IsUnique()
+                        .HasFilter("\"Email\" IS NOT NULL");
 
                     b.HasIndex("NormalizedEmail")
                         .HasDatabaseName("EmailIndex");
@@ -388,6 +418,110 @@ namespace Somtumzing.Backend.Api.Data.Migrations
                     b.ToTable("AspNetUserRoles", null, t =>
                         {
                             t.HasCheckConstraint("CK_AspNetUserRoles_Status", "\"Status\" IN ('ACTIVE', 'REVOKED')");
+                        });
+                });
+
+            modelBuilder.Entity("Somtumzing.Backend.Api.Models.AttributeDefinition", b =>
+                {
+                    b.Property<Guid>("PK")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasDefaultValueSql("gen_random_uuid()");
+
+                    b.Property<string>("AttributeGroup")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)");
+
+                    b.Property<string>("AttributeKey")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
+
+                    b.Property<decimal>("BaseValue")
+                        .HasPrecision(12, 2)
+                        .HasColumnType("numeric(12,2)");
+
+                    b.Property<string>("Code")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(40)
+                        .HasColumnType("character varying(40)");
+
+                    b.Property<Guid?>("CreatedBy")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTimeOffset>("CreatedDate")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("timestamp with time zone")
+                        .HasDefaultValueSql("CURRENT_TIMESTAMP");
+
+                    b.Property<string>("Description")
+                        .HasColumnType("text");
+
+                    b.Property<string>("DisplayName")
+                        .IsRequired()
+                        .HasMaxLength(160)
+                        .HasColumnType("character varying(160)");
+
+                    b.Property<decimal>("GrowthPerLevel")
+                        .HasPrecision(12, 2)
+                        .HasColumnType("numeric(12,2)");
+
+                    b.Property<string>("ImageUrl")
+                        .HasColumnType("text");
+
+                    b.Property<decimal>("LevelUpCost")
+                        .HasPrecision(20, 4)
+                        .HasColumnType("numeric(20,4)");
+
+                    b.Property<int>("MaxLevel")
+                        .HasColumnType("integer");
+
+                    b.Property<decimal>("MaxValue")
+                        .HasPrecision(12, 2)
+                        .HasColumnType("numeric(12,2)");
+
+                    b.Property<decimal>("MinValue")
+                        .HasPrecision(12, 2)
+                        .HasColumnType("numeric(12,2)");
+
+                    b.Property<int>("SortOrder")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasMaxLength(24)
+                        .HasColumnType("character varying(24)");
+
+                    b.Property<Guid?>("UpdatedBy")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTimeOffset>("UpdatedDate")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("timestamp with time zone")
+                        .HasDefaultValueSql("CURRENT_TIMESTAMP");
+
+                    b.Property<string>("ValueType")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)");
+
+                    b.HasKey("PK");
+
+                    b.HasIndex("AttributeKey")
+                        .IsUnique();
+
+                    b.HasIndex("Code")
+                        .IsUnique();
+
+                    b.HasIndex("CreatedBy");
+
+                    b.HasIndex("UpdatedBy");
+
+                    b.ToTable("Attributes", null, t =>
+                        {
+                            t.HasCheckConstraint("CK_Attributes_Status", "\"Status\" IN ('ACTIVE', 'INACTIVE')");
                         });
                 });
 
@@ -941,6 +1075,100 @@ namespace Somtumzing.Backend.Api.Data.Migrations
                     b.ToTable("CodeCounters", null, t =>
                         {
                             t.HasCheckConstraint("CK_CodeCounters_Status", "\"Status\" IN ('ACTIVE')");
+                        });
+                });
+
+            modelBuilder.Entity("Somtumzing.Backend.Api.Models.Cosmetic", b =>
+                {
+                    b.Property<Guid>("PK")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasDefaultValueSql("gen_random_uuid()");
+
+                    b.Property<string>("Category")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)");
+
+                    b.Property<string>("Code")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(40)
+                        .HasColumnType("character varying(40)");
+
+                    b.Property<string>("CosmeticKey")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
+
+                    b.Property<Guid?>("CreatedBy")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTimeOffset>("CreatedDate")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("timestamp with time zone")
+                        .HasDefaultValueSql("CURRENT_TIMESTAMP");
+
+                    b.Property<string>("CurrencyCode")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)");
+
+                    b.Property<string>("Description")
+                        .HasMaxLength(256)
+                        .HasColumnType("character varying(256)");
+
+                    b.Property<string>("DisplayName")
+                        .IsRequired()
+                        .HasMaxLength(160)
+                        .HasColumnType("character varying(160)");
+
+                    b.Property<string>("ImageUrl")
+                        .HasColumnType("text");
+
+                    b.Property<bool>("IsLimited")
+                        .HasColumnType("boolean");
+
+                    b.Property<DateTimeOffset?>("LimitedUntil")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<decimal>("Price")
+                        .HasPrecision(20, 4)
+                        .HasColumnType("numeric(20,4)");
+
+                    b.Property<int>("SortOrder")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasMaxLength(24)
+                        .HasColumnType("character varying(24)");
+
+                    b.Property<Guid?>("UpdatedBy")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTimeOffset>("UpdatedDate")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("timestamp with time zone")
+                        .HasDefaultValueSql("CURRENT_TIMESTAMP");
+
+                    b.HasKey("PK");
+
+                    b.HasIndex("Category");
+
+                    b.HasIndex("Code")
+                        .IsUnique();
+
+                    b.HasIndex("CosmeticKey")
+                        .IsUnique();
+
+                    b.HasIndex("CreatedBy");
+
+                    b.HasIndex("UpdatedBy");
+
+                    b.ToTable("Cosmetics", null, t =>
+                        {
+                            t.HasCheckConstraint("CK_Cosmetics_Status", "\"Status\" IN ('PUBLISHED', 'DRAFT', 'ARCHIVED')");
                         });
                 });
 
@@ -1979,6 +2207,94 @@ namespace Somtumzing.Backend.Api.Data.Migrations
                         });
                 });
 
+            modelBuilder.Entity("Somtumzing.Backend.Api.Models.Ingredient", b =>
+                {
+                    b.Property<Guid>("PK")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasDefaultValueSql("gen_random_uuid()");
+
+                    b.Property<int>("BaseMaxQuantity")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("Category")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)");
+
+                    b.Property<string>("Code")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(40)
+                        .HasColumnType("character varying(40)");
+
+                    b.Property<Guid?>("CreatedBy")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTimeOffset>("CreatedDate")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("timestamp with time zone")
+                        .HasDefaultValueSql("CURRENT_TIMESTAMP");
+
+                    b.Property<string>("Description")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<string>("DisplayName")
+                        .IsRequired()
+                        .HasMaxLength(160)
+                        .HasColumnType("character varying(160)");
+
+                    b.Property<string>("ImageUrl")
+                        .IsRequired()
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)");
+
+                    b.Property<string>("ItemKey")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
+
+                    b.Property<int>("MaxQuantityPerLevel")
+                        .HasColumnType("integer");
+
+                    b.Property<int>("PricePerUnit")
+                        .HasColumnType("integer");
+
+                    b.Property<int>("SortOrder")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasMaxLength(24)
+                        .HasColumnType("character varying(24)");
+
+                    b.Property<Guid?>("UpdatedBy")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTimeOffset>("UpdatedDate")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("timestamp with time zone")
+                        .HasDefaultValueSql("CURRENT_TIMESTAMP");
+
+                    b.HasKey("PK");
+
+                    b.HasIndex("Code")
+                        .IsUnique();
+
+                    b.HasIndex("CreatedBy");
+
+                    b.HasIndex("ItemKey")
+                        .IsUnique();
+
+                    b.HasIndex("UpdatedBy");
+
+                    b.ToTable("Ingredients", null, t =>
+                        {
+                            t.HasCheckConstraint("CK_Ingredients_Status", "\"Status\" IN ('ACTIVE')");
+                        });
+                });
+
             modelBuilder.Entity("Somtumzing.Backend.Api.Models.MatchAction", b =>
                 {
                     b.Property<Guid>("PK")
@@ -2339,6 +2655,144 @@ namespace Somtumzing.Backend.Api.Data.Migrations
                         });
                 });
 
+            modelBuilder.Entity("Somtumzing.Backend.Api.Models.MenuRecipe", b =>
+                {
+                    b.Property<Guid>("PK")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasDefaultValueSql("gen_random_uuid()");
+
+                    b.Property<string>("Code")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(40)
+                        .HasColumnType("character varying(40)");
+
+                    b.Property<Guid?>("CreatedBy")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTimeOffset>("CreatedDate")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("timestamp with time zone")
+                        .HasDefaultValueSql("CURRENT_TIMESTAMP");
+
+                    b.Property<string>("DisplayName")
+                        .IsRequired()
+                        .HasMaxLength(160)
+                        .HasColumnType("character varying(160)");
+
+                    b.Property<bool>("IsActive")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("boolean")
+                        .HasDefaultValue(true);
+
+                    b.Property<string>("MenuKey")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
+
+                    b.Property<int>("SortOrder")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasMaxLength(24)
+                        .HasColumnType("character varying(24)");
+
+                    b.Property<Guid?>("UpdatedBy")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTimeOffset>("UpdatedDate")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("timestamp with time zone")
+                        .HasDefaultValueSql("CURRENT_TIMESTAMP");
+
+                    b.HasKey("PK");
+
+                    b.HasIndex("Code")
+                        .IsUnique();
+
+                    b.HasIndex("CreatedBy");
+
+                    b.HasIndex("MenuKey")
+                        .IsUnique();
+
+                    b.HasIndex("UpdatedBy");
+
+                    b.ToTable("MenuRecipes", null, t =>
+                        {
+                            t.HasCheckConstraint("CK_MenuRecipes_Status", "\"Status\" IN ('ACTIVE', 'INACTIVE')");
+                        });
+                });
+
+            modelBuilder.Entity("Somtumzing.Backend.Api.Models.MenuRecipeIngredient", b =>
+                {
+                    b.Property<Guid>("PK")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasDefaultValueSql("gen_random_uuid()");
+
+                    b.Property<string>("Code")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(40)
+                        .HasColumnType("character varying(40)");
+
+                    b.Property<Guid?>("CreatedBy")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTimeOffset>("CreatedDate")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("timestamp with time zone")
+                        .HasDefaultValueSql("CURRENT_TIMESTAMP");
+
+                    b.Property<Guid>("IngredientPK")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("ItemKey")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
+
+                    b.Property<Guid>("MenuRecipePK")
+                        .HasColumnType("uuid");
+
+                    b.Property<int>("Quantity")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasMaxLength(24)
+                        .HasColumnType("character varying(24)");
+
+                    b.Property<Guid?>("UpdatedBy")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTimeOffset>("UpdatedDate")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("timestamp with time zone")
+                        .HasDefaultValueSql("CURRENT_TIMESTAMP");
+
+                    b.HasKey("PK");
+
+                    b.HasIndex("Code")
+                        .IsUnique();
+
+                    b.HasIndex("CreatedBy");
+
+                    b.HasIndex("IngredientPK");
+
+                    b.HasIndex("UpdatedBy");
+
+                    b.HasIndex("MenuRecipePK", "IngredientPK")
+                        .IsUnique();
+
+                    b.ToTable("MenuRecipeIngredients", null, t =>
+                        {
+                            t.HasCheckConstraint("CK_MenuRecipeIngredients_Status", "\"Status\" IN ('ACTIVE', 'INACTIVE')");
+                        });
+                });
+
             modelBuilder.Entity("Somtumzing.Backend.Api.Models.Mission", b =>
                 {
                     b.Property<Guid>("PK")
@@ -2407,6 +2861,98 @@ namespace Somtumzing.Backend.Api.Data.Migrations
                     b.ToTable("Missions", null, t =>
                         {
                             t.HasCheckConstraint("CK_Missions_Status", "\"Status\" IN ('ACTIVE')");
+                        });
+                });
+
+            modelBuilder.Entity("Somtumzing.Backend.Api.Models.Notification", b =>
+                {
+                    b.Property<Guid>("PK")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasDefaultValueSql("gen_random_uuid()");
+
+                    b.Property<Guid?>("CampaignId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("Code")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(40)
+                        .HasColumnType("character varying(40)");
+
+                    b.Property<Guid?>("CreatedBy")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTimeOffset>("CreatedDate")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("timestamp with time zone")
+                        .HasDefaultValueSql("CURRENT_TIMESTAMP");
+
+                    b.Property<string>("Description")
+                        .IsRequired()
+                        .HasMaxLength(1024)
+                        .HasColumnType("character varying(1024)");
+
+                    b.Property<string>("Kind")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)");
+
+                    b.Property<int?>("MaxLevel")
+                        .HasColumnType("integer");
+
+                    b.Property<int?>("MinLevel")
+                        .HasColumnType("integer");
+
+                    b.Property<Guid>("PlayerPK")
+                        .HasColumnType("uuid")
+                        .HasColumnName("PlayerPK");
+
+                    b.Property<bool>("Read")
+                        .HasColumnType("boolean");
+
+                    b.Property<DateTimeOffset?>("ScheduledAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasMaxLength(24)
+                        .HasColumnType("character varying(24)");
+
+                    b.Property<string>("TargetAudience")
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)");
+
+                    b.Property<string>("Title")
+                        .IsRequired()
+                        .HasMaxLength(256)
+                        .HasColumnType("character varying(256)");
+
+                    b.Property<Guid?>("UpdatedBy")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTimeOffset>("UpdatedDate")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("timestamp with time zone")
+                        .HasDefaultValueSql("CURRENT_TIMESTAMP");
+
+                    b.HasKey("PK");
+
+                    b.HasIndex("CampaignId")
+                        .HasFilter("\"CampaignId\" IS NOT NULL");
+
+                    b.HasIndex("Code")
+                        .IsUnique();
+
+                    b.HasIndex("CreatedBy");
+
+                    b.HasIndex("UpdatedBy");
+
+                    b.HasIndex("PlayerPK", "Read");
+
+                    b.ToTable("Notifications", null, t =>
+                        {
+                            t.HasCheckConstraint("CK_Notifications_Status", "\"Status\" IN ('ACTIVE')");
                         });
                 });
 
@@ -2505,6 +3051,74 @@ namespace Somtumzing.Backend.Api.Data.Migrations
                         });
                 });
 
+            modelBuilder.Entity("Somtumzing.Backend.Api.Models.PlayerAttribute", b =>
+                {
+                    b.Property<Guid>("PK")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasDefaultValueSql("gen_random_uuid()");
+
+                    b.Property<string>("AttributeKey")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
+
+                    b.Property<Guid>("AttributePK")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("Code")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(40)
+                        .HasColumnType("character varying(40)");
+
+                    b.Property<Guid?>("CreatedBy")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTimeOffset>("CreatedDate")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("timestamp with time zone")
+                        .HasDefaultValueSql("CURRENT_TIMESTAMP");
+
+                    b.Property<int>("Level")
+                        .HasColumnType("integer");
+
+                    b.Property<Guid>("PlayerPK")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasMaxLength(24)
+                        .HasColumnType("character varying(24)");
+
+                    b.Property<Guid?>("UpdatedBy")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTimeOffset>("UpdatedDate")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("timestamp with time zone")
+                        .HasDefaultValueSql("CURRENT_TIMESTAMP");
+
+                    b.HasKey("PK");
+
+                    b.HasIndex("AttributePK");
+
+                    b.HasIndex("Code")
+                        .IsUnique();
+
+                    b.HasIndex("CreatedBy");
+
+                    b.HasIndex("UpdatedBy");
+
+                    b.HasIndex("PlayerPK", "AttributePK")
+                        .IsUnique();
+
+                    b.ToTable("PlayerAttributes", null, t =>
+                        {
+                            t.HasCheckConstraint("CK_PlayerAttributes_Status", "\"Status\" IN ('ACTIVE', 'INACTIVE')");
+                        });
+                });
+
             modelBuilder.Entity("Somtumzing.Backend.Api.Models.PlayerCosmetic", b =>
                 {
                     b.Property<Guid>("PK")
@@ -2522,6 +3136,9 @@ namespace Somtumzing.Backend.Api.Data.Migrations
                         .IsRequired()
                         .HasMaxLength(64)
                         .HasColumnType("character varying(64)");
+
+                    b.Property<Guid?>("CosmeticPK")
+                        .HasColumnType("uuid");
 
                     b.Property<Guid?>("CreatedBy")
                         .HasColumnType("uuid");
@@ -2568,6 +3185,8 @@ namespace Somtumzing.Backend.Api.Data.Migrations
                     b.HasIndex("Code")
                         .IsUnique();
 
+                    b.HasIndex("CosmeticPK");
+
                     b.HasIndex("CreatedBy");
 
                     b.HasIndex("UpdatedBy");
@@ -2590,7 +3209,7 @@ namespace Somtumzing.Backend.Api.Data.Migrations
 
                     b.Property<string>("ClaimedDays")
                         .IsRequired()
-                        .HasColumnType("text");
+                        .HasColumnType("jsonb");
 
                     b.Property<string>("Code")
                         .IsRequired()
@@ -2812,8 +3431,8 @@ namespace Somtumzing.Backend.Api.Data.Migrations
                         .HasColumnType("timestamp with time zone")
                         .HasDefaultValueSql("CURRENT_TIMESTAMP");
 
-                    b.Property<string>("ImageUrl")
-                        .HasColumnType("text");
+                    b.Property<Guid>("IngredientPK")
+                        .HasColumnType("uuid");
 
                     b.Property<string>("ItemKey")
                         .IsRequired()
@@ -2846,9 +3465,11 @@ namespace Somtumzing.Backend.Api.Data.Migrations
 
                     b.HasIndex("CreatedBy");
 
+                    b.HasIndex("IngredientPK");
+
                     b.HasIndex("UpdatedBy");
 
-                    b.HasIndex("PlayerPK", "ItemKey")
+                    b.HasIndex("PlayerPK", "IngredientPK")
                         .IsUnique();
 
                     b.ToTable("PlayerIngredients", null, t =>
@@ -3278,6 +3899,91 @@ namespace Somtumzing.Backend.Api.Data.Migrations
                         });
                 });
 
+            modelBuilder.Entity("Somtumzing.Backend.Api.Models.PolicyDocument", b =>
+                {
+                    b.Property<Guid>("PK")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasDefaultValueSql("gen_random_uuid()");
+
+                    b.Property<string>("Code")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(40)
+                        .HasColumnType("character varying(40)");
+
+                    b.Property<string>("Content")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<Guid?>("CreatedBy")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTimeOffset>("CreatedDate")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("timestamp with time zone")
+                        .HasDefaultValueSql("CURRENT_TIMESTAMP");
+
+                    b.Property<DateTimeOffset>("EffectiveFromUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<DateTimeOffset?>("EffectiveToUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("PolicyKey")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
+
+                    b.Property<DateTimeOffset?>("PublishedDate")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<int>("SortOrder")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasMaxLength(24)
+                        .HasColumnType("character varying(24)");
+
+                    b.Property<string>("Title")
+                        .IsRequired()
+                        .HasMaxLength(256)
+                        .HasColumnType("character varying(256)");
+
+                    b.Property<Guid?>("UpdatedBy")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTimeOffset>("UpdatedDate")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("timestamp with time zone")
+                        .HasDefaultValueSql("CURRENT_TIMESTAMP");
+
+                    b.Property<string>("Version")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)");
+
+                    b.HasKey("PK");
+
+                    b.HasIndex("Code")
+                        .IsUnique();
+
+                    b.HasIndex("CreatedBy");
+
+                    b.HasIndex("UpdatedBy");
+
+                    b.HasIndex("PolicyKey", "Version")
+                        .IsUnique();
+
+                    b.HasIndex("PolicyKey", "Status", "EffectiveFromUtc");
+
+                    b.ToTable("Policies", null, t =>
+                        {
+                            t.HasCheckConstraint("CK_Policies_Status", "\"Status\" IN ('DRAFT', 'PUBLISHED', 'RETIRED')");
+                        });
+                });
+
             modelBuilder.Entity("Somtumzing.Backend.Api.Models.RefreshToken", b =>
                 {
                     b.Property<Guid>("Id")
@@ -3362,6 +4068,80 @@ namespace Somtumzing.Backend.Api.Data.Migrations
                         });
                 });
 
+            modelBuilder.Entity("Somtumzing.Backend.Api.Models.RunCardInstance", b =>
+                {
+                    b.Property<Guid>("PK")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasDefaultValueSql("gen_random_uuid()");
+
+                    b.Property<string>("Code")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(40)
+                        .HasColumnType("character varying(40)");
+
+                    b.Property<Guid?>("CreatedBy")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTimeOffset>("CreatedDate")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("timestamp with time zone")
+                        .HasDefaultValueSql("CURRENT_TIMESTAMP");
+
+                    b.Property<string>("EffectSnapshot")
+                        .IsRequired()
+                        .HasColumnType("jsonb");
+
+                    b.Property<DateTimeOffset?>("ExpiresAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<DateTimeOffset>("PlayedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid>("PlayedByUserPK")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("SabotageCardPK")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("SessionPK")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasMaxLength(24)
+                        .HasColumnType("character varying(24)");
+
+                    b.Property<Guid?>("UpdatedBy")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTimeOffset>("UpdatedDate")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("timestamp with time zone")
+                        .HasDefaultValueSql("CURRENT_TIMESTAMP");
+
+                    b.HasKey("PK");
+
+                    b.HasIndex("Code")
+                        .IsUnique();
+
+                    b.HasIndex("CreatedBy");
+
+                    b.HasIndex("PlayedByUserPK");
+
+                    b.HasIndex("SabotageCardPK");
+
+                    b.HasIndex("SessionPK");
+
+                    b.HasIndex("UpdatedBy");
+
+                    b.ToTable("RunCardInstances", null, t =>
+                        {
+                            t.HasCheckConstraint("CK_RunCardInstances_Status", "\"Status\" IN ('ACTIVE', 'REMOVED')");
+                        });
+                });
+
             modelBuilder.Entity("Somtumzing.Backend.Api.Models.SabotageCard", b =>
                 {
                     b.Property<Guid>("PK")
@@ -3409,6 +4189,9 @@ namespace Somtumzing.Backend.Api.Data.Migrations
                         .HasPrecision(5, 2)
                         .HasColumnType("numeric(5,2)");
 
+                    b.Property<string>("ImageUrl")
+                        .HasColumnType("text");
+
                     b.Property<string>("Kind")
                         .IsRequired()
                         .HasMaxLength(16)
@@ -3453,12 +4236,90 @@ namespace Somtumzing.Backend.Api.Data.Migrations
                         });
                 });
 
+            modelBuilder.Entity("Somtumzing.Backend.Api.Models.SabotageCardAttributeMod", b =>
+                {
+                    b.Property<Guid>("PK")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasDefaultValueSql("gen_random_uuid()");
+
+                    b.Property<string>("AttributeKey")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
+
+                    b.Property<Guid>("AttributePK")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("Code")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(40)
+                        .HasColumnType("character varying(40)");
+
+                    b.Property<Guid?>("CreatedBy")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTimeOffset>("CreatedDate")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("timestamp with time zone")
+                        .HasDefaultValueSql("CURRENT_TIMESTAMP");
+
+                    b.Property<string>("ModType")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)");
+
+                    b.Property<Guid>("SabotageCardPK")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasMaxLength(24)
+                        .HasColumnType("character varying(24)");
+
+                    b.Property<Guid?>("UpdatedBy")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTimeOffset>("UpdatedDate")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("timestamp with time zone")
+                        .HasDefaultValueSql("CURRENT_TIMESTAMP");
+
+                    b.Property<decimal>("Value")
+                        .HasPrecision(12, 2)
+                        .HasColumnType("numeric(12,2)");
+
+                    b.HasKey("PK");
+
+                    b.HasIndex("AttributePK");
+
+                    b.HasIndex("Code")
+                        .IsUnique();
+
+                    b.HasIndex("CreatedBy");
+
+                    b.HasIndex("UpdatedBy");
+
+                    b.HasIndex("SabotageCardPK", "AttributePK", "ModType")
+                        .IsUnique();
+
+                    b.ToTable("SabotageCardAttributeMods", null, t =>
+                        {
+                            t.HasCheckConstraint("CK_SabotageCardAttributeMods_Status", "\"Status\" IN ('ACTIVE', 'INACTIVE')");
+                        });
+                });
+
             modelBuilder.Entity("Somtumzing.Backend.Api.Models.Stage", b =>
                 {
                     b.Property<Guid>("PK")
                         .ValueGeneratedOnAdd()
                         .HasColumnType("uuid")
                         .HasDefaultValueSql("gen_random_uuid()");
+
+                    b.Property<string>("BackgroundUrl")
+                        .HasMaxLength(260)
+                        .HasColumnType("character varying(260)");
 
                     b.Property<string>("Code")
                         .IsRequired()
@@ -3943,6 +4804,19 @@ namespace Somtumzing.Backend.Api.Data.Migrations
                         .IsRequired();
                 });
 
+            modelBuilder.Entity("Somtumzing.Backend.Api.Models.AttributeDefinition", b =>
+                {
+                    b.HasOne("Somtumzing.Backend.Api.Models.ApplicationUser", null)
+                        .WithMany()
+                        .HasForeignKey("CreatedBy")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("Somtumzing.Backend.Api.Models.ApplicationUser", null)
+                        .WithMany()
+                        .HasForeignKey("UpdatedBy")
+                        .OnDelete(DeleteBehavior.Restrict);
+                });
+
             modelBuilder.Entity("Somtumzing.Backend.Api.Models.AuditLogEntry", b =>
                 {
                     b.HasOne("Somtumzing.Backend.Api.Models.ApplicationUser", null)
@@ -4050,6 +4924,19 @@ namespace Somtumzing.Backend.Api.Data.Migrations
                 });
 
             modelBuilder.Entity("Somtumzing.Backend.Api.Models.CodeCounter", b =>
+                {
+                    b.HasOne("Somtumzing.Backend.Api.Models.ApplicationUser", null)
+                        .WithMany()
+                        .HasForeignKey("CreatedBy")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("Somtumzing.Backend.Api.Models.ApplicationUser", null)
+                        .WithMany()
+                        .HasForeignKey("UpdatedBy")
+                        .OnDelete(DeleteBehavior.Restrict);
+                });
+
+            modelBuilder.Entity("Somtumzing.Backend.Api.Models.Cosmetic", b =>
                 {
                     b.HasOne("Somtumzing.Backend.Api.Models.ApplicationUser", null)
                         .WithMany()
@@ -4228,6 +5115,19 @@ namespace Somtumzing.Backend.Api.Data.Migrations
                         .OnDelete(DeleteBehavior.Restrict);
                 });
 
+            modelBuilder.Entity("Somtumzing.Backend.Api.Models.Ingredient", b =>
+                {
+                    b.HasOne("Somtumzing.Backend.Api.Models.ApplicationUser", null)
+                        .WithMany()
+                        .HasForeignKey("CreatedBy")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("Somtumzing.Backend.Api.Models.ApplicationUser", null)
+                        .WithMany()
+                        .HasForeignKey("UpdatedBy")
+                        .OnDelete(DeleteBehavior.Restrict);
+                });
+
             modelBuilder.Entity("Somtumzing.Backend.Api.Models.MatchAction", b =>
                 {
                     b.HasOne("Somtumzing.Backend.Api.Models.ApplicationUser", null)
@@ -4340,12 +5240,69 @@ namespace Somtumzing.Backend.Api.Data.Migrations
                         .OnDelete(DeleteBehavior.Restrict);
                 });
 
+            modelBuilder.Entity("Somtumzing.Backend.Api.Models.MenuRecipe", b =>
+                {
+                    b.HasOne("Somtumzing.Backend.Api.Models.ApplicationUser", null)
+                        .WithMany()
+                        .HasForeignKey("CreatedBy")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("Somtumzing.Backend.Api.Models.ApplicationUser", null)
+                        .WithMany()
+                        .HasForeignKey("UpdatedBy")
+                        .OnDelete(DeleteBehavior.Restrict);
+                });
+
+            modelBuilder.Entity("Somtumzing.Backend.Api.Models.MenuRecipeIngredient", b =>
+                {
+                    b.HasOne("Somtumzing.Backend.Api.Models.ApplicationUser", null)
+                        .WithMany()
+                        .HasForeignKey("CreatedBy")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("Somtumzing.Backend.Api.Models.Ingredient", null)
+                        .WithMany()
+                        .HasForeignKey("IngredientPK")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("Somtumzing.Backend.Api.Models.MenuRecipe", null)
+                        .WithMany()
+                        .HasForeignKey("MenuRecipePK")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("Somtumzing.Backend.Api.Models.ApplicationUser", null)
+                        .WithMany()
+                        .HasForeignKey("UpdatedBy")
+                        .OnDelete(DeleteBehavior.Restrict);
+                });
+
             modelBuilder.Entity("Somtumzing.Backend.Api.Models.Mission", b =>
                 {
                     b.HasOne("Somtumzing.Backend.Api.Models.ApplicationUser", null)
                         .WithMany()
                         .HasForeignKey("CreatedBy")
                         .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("Somtumzing.Backend.Api.Models.ApplicationUser", null)
+                        .WithMany()
+                        .HasForeignKey("UpdatedBy")
+                        .OnDelete(DeleteBehavior.Restrict);
+                });
+
+            modelBuilder.Entity("Somtumzing.Backend.Api.Models.Notification", b =>
+                {
+                    b.HasOne("Somtumzing.Backend.Api.Models.ApplicationUser", null)
+                        .WithMany()
+                        .HasForeignKey("CreatedBy")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("Somtumzing.Backend.Api.Models.ApplicationUser", null)
+                        .WithMany()
+                        .HasForeignKey("PlayerPK")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
 
                     b.HasOne("Somtumzing.Backend.Api.Models.ApplicationUser", null)
                         .WithMany()
@@ -4372,8 +5329,14 @@ namespace Somtumzing.Backend.Api.Data.Migrations
                         .OnDelete(DeleteBehavior.Restrict);
                 });
 
-            modelBuilder.Entity("Somtumzing.Backend.Api.Models.PlayerCosmetic", b =>
+            modelBuilder.Entity("Somtumzing.Backend.Api.Models.PlayerAttribute", b =>
                 {
+                    b.HasOne("Somtumzing.Backend.Api.Models.AttributeDefinition", "Attribute")
+                        .WithMany()
+                        .HasForeignKey("AttributePK")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
                     b.HasOne("Somtumzing.Backend.Api.Models.ApplicationUser", null)
                         .WithMany()
                         .HasForeignKey("CreatedBy")
@@ -4389,6 +5352,34 @@ namespace Somtumzing.Backend.Api.Data.Migrations
                         .WithMany()
                         .HasForeignKey("UpdatedBy")
                         .OnDelete(DeleteBehavior.Restrict);
+
+                    b.Navigation("Attribute");
+                });
+
+            modelBuilder.Entity("Somtumzing.Backend.Api.Models.PlayerCosmetic", b =>
+                {
+                    b.HasOne("Somtumzing.Backend.Api.Models.Cosmetic", "Cosmetic")
+                        .WithMany()
+                        .HasForeignKey("CosmeticPK")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("Somtumzing.Backend.Api.Models.ApplicationUser", null)
+                        .WithMany()
+                        .HasForeignKey("CreatedBy")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("Somtumzing.Backend.Api.Models.ApplicationUser", null)
+                        .WithMany()
+                        .HasForeignKey("PlayerPK")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("Somtumzing.Backend.Api.Models.ApplicationUser", null)
+                        .WithMany()
+                        .HasForeignKey("UpdatedBy")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.Navigation("Cosmetic");
                 });
 
             modelBuilder.Entity("Somtumzing.Backend.Api.Models.PlayerDailyState", b =>
@@ -4455,6 +5446,12 @@ namespace Somtumzing.Backend.Api.Data.Migrations
                         .HasForeignKey("CreatedBy")
                         .OnDelete(DeleteBehavior.Restrict);
 
+                    b.HasOne("Somtumzing.Backend.Api.Models.Ingredient", "Ingredient")
+                        .WithMany()
+                        .HasForeignKey("IngredientPK")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
                     b.HasOne("Somtumzing.Backend.Api.Models.ApplicationUser", null)
                         .WithMany()
                         .HasForeignKey("PlayerPK")
@@ -4465,6 +5462,8 @@ namespace Somtumzing.Backend.Api.Data.Migrations
                         .WithMany()
                         .HasForeignKey("UpdatedBy")
                         .OnDelete(DeleteBehavior.Restrict);
+
+                    b.Navigation("Ingredient");
                 });
 
             modelBuilder.Entity("Somtumzing.Backend.Api.Models.PlayerLoadout", b =>
@@ -4601,6 +5600,19 @@ namespace Somtumzing.Backend.Api.Data.Migrations
                     b.Navigation("Upgrade");
                 });
 
+            modelBuilder.Entity("Somtumzing.Backend.Api.Models.PolicyDocument", b =>
+                {
+                    b.HasOne("Somtumzing.Backend.Api.Models.ApplicationUser", null)
+                        .WithMany()
+                        .HasForeignKey("CreatedBy")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("Somtumzing.Backend.Api.Models.ApplicationUser", null)
+                        .WithMany()
+                        .HasForeignKey("UpdatedBy")
+                        .OnDelete(DeleteBehavior.Restrict);
+                });
+
             modelBuilder.Entity("Somtumzing.Backend.Api.Models.RefreshToken", b =>
                 {
                     b.HasOne("Somtumzing.Backend.Api.Models.ApplicationUser", null)
@@ -4627,12 +5639,68 @@ namespace Somtumzing.Backend.Api.Data.Migrations
                     b.Navigation("User");
                 });
 
+            modelBuilder.Entity("Somtumzing.Backend.Api.Models.RunCardInstance", b =>
+                {
+                    b.HasOne("Somtumzing.Backend.Api.Models.ApplicationUser", null)
+                        .WithMany()
+                        .HasForeignKey("CreatedBy")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("Somtumzing.Backend.Api.Models.ApplicationUser", null)
+                        .WithMany()
+                        .HasForeignKey("PlayedByUserPK")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("Somtumzing.Backend.Api.Models.SabotageCard", null)
+                        .WithMany()
+                        .HasForeignKey("SabotageCardPK")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("Somtumzing.Backend.Api.Models.GameSession", null)
+                        .WithMany()
+                        .HasForeignKey("SessionPK")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("Somtumzing.Backend.Api.Models.ApplicationUser", null)
+                        .WithMany()
+                        .HasForeignKey("UpdatedBy")
+                        .OnDelete(DeleteBehavior.Restrict);
+                });
+
             modelBuilder.Entity("Somtumzing.Backend.Api.Models.SabotageCard", b =>
                 {
                     b.HasOne("Somtumzing.Backend.Api.Models.ApplicationUser", null)
                         .WithMany()
                         .HasForeignKey("CreatedBy")
                         .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("Somtumzing.Backend.Api.Models.ApplicationUser", null)
+                        .WithMany()
+                        .HasForeignKey("UpdatedBy")
+                        .OnDelete(DeleteBehavior.Restrict);
+                });
+
+            modelBuilder.Entity("Somtumzing.Backend.Api.Models.SabotageCardAttributeMod", b =>
+                {
+                    b.HasOne("Somtumzing.Backend.Api.Models.AttributeDefinition", null)
+                        .WithMany()
+                        .HasForeignKey("AttributePK")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("Somtumzing.Backend.Api.Models.ApplicationUser", null)
+                        .WithMany()
+                        .HasForeignKey("CreatedBy")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("Somtumzing.Backend.Api.Models.SabotageCard", null)
+                        .WithMany()
+                        .HasForeignKey("SabotageCardPK")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
 
                     b.HasOne("Somtumzing.Backend.Api.Models.ApplicationUser", null)
                         .WithMany()

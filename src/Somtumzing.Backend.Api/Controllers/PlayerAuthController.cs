@@ -198,8 +198,10 @@ public sealed class PlayerAuthController(
                     user.SecurityStamp = Guid.NewGuid().ToString("D");
                     user.ConcurrencyStamp = Guid.NewGuid().ToString("D");
                     await database.SaveChangesAsync(cancellationToken);
-                }
-            }
+        }
+    }
+
+
             else
             {
                 // 2. สร้างผู้เล่นใหม่โดยกำหนดค่าทั้งหมดครั้งเดียวจบ แล้วสั่ง SaveChangesAsync ครั้งเดียวเพื่อไม่ให้ Trigger ทำงานซ้ำซ้อน
@@ -240,7 +242,26 @@ public sealed class PlayerAuthController(
                 request.DeviceId,
                 request.Platform);
 
-             // ส่งคืน AuthSessionResponse หรือ GuestAuthResponse ตามที่ต้องการ
+            // Check if user has accepted policy (required for all users)
+            if (user.PolicyAcceptedAt == null)
+            {
+                return Ok(new GuestAuthResponse(
+                    Token: accessToken,
+                    Player: new PlayerResponse(
+                        Id: $"p_{user.Id:N}".Substring(0, 12),
+                        Username: user.UserName,
+                        DisplayName: user.DisplayName ?? user.UserName ?? "ผู้เล่นใหม่",
+                        Level: user.Level,
+                        Coins: user.Coins,
+                        Diamonds: user.Diamonds,
+                        BestScore: user.BestScore,
+                        TotalServed: user.TotalServed,
+                        Upgrades: await database.GetPlayerUpgradeLevelsAsync(user.Id, cancellationToken),
+                        CreatedAt: user.CreatedAtUtc.ToString("yyyy-MM-ddTHH:mm:ss.fffZ"),
+                        AvatarUrl: user.AvatarUrl ?? "/assets/images/avatars/default.png"),
+                    RequiresPolicyAcceptance: true));
+            }
+
             return Ok(new GuestAuthResponse(
                 Token: accessToken,
                 Player: new PlayerResponse(
@@ -254,8 +275,8 @@ public sealed class PlayerAuthController(
                     TotalServed: user.TotalServed,
                     Upgrades: await database.GetPlayerUpgradeLevelsAsync(user.Id, cancellationToken),
                     CreatedAt: user.CreatedAtUtc.ToString("yyyy-MM-ddTHH:mm:ss.fffZ"),
-                    AvatarUrl: user.AvatarUrl ?? "/assets/images/avatars/default.png"
-                )));
+                    AvatarUrl: user.AvatarUrl ?? "/assets/images/avatars/default.png"),
+                RequiresPolicyAcceptance: false));
         }
         catch (Exception ex)
         {
@@ -272,6 +293,87 @@ public sealed class PlayerAuthController(
 
 
 
+
+    // ==========================================
+    // POST /api/v1/auth/accept-policy (Record policy acceptance)
+    // ==========================================
+    [HttpPost("accept-policy")]
+    [EnableRateLimiting("guest-bootstrap")]
+    public async Task<ActionResult<PolicyAcceptanceResponse>> AcceptPolicy(
+        [FromBody] AcceptPolicyRequest request,
+        CancellationToken cancellationToken)
+    {
+        if (!ModelState.IsValid)
+        {
+            return ValidationProblem(new ValidationProblemDetails(ModelState)
+            {
+                Type = "https://tools.ietf.org/html/rfc7807",
+                Title = "Bad Request",
+                Status = StatusCodes.Status400BadRequest,
+                Detail = "Policy version is required."
+            });
+        }
+
+        try
+        {
+            var userId = GetCurrentUserId();
+            if (userId == null) return UnauthorizedProblem();
+
+            var user = await database.Users.SingleOrDefaultAsync(u => u.Id == userId, cancellationToken);
+            if (user is null) return UnauthorizedProblem();
+
+            // Get the latest published policy version
+            var latestPolicy = await database.Policies
+                .Where(p => p.PolicyKey == "TERMS_OF_SERVICE" && p.Status == "PUBLISHED" && p.EffectiveFromUtc <= DateTimeOffset.UtcNow)
+                .OrderByDescending(p => p.Version)
+                .FirstOrDefaultAsync(cancellationToken);
+
+            var policyVersion = latestPolicy?.Version ?? request.PolicyVersion ?? "1.0";
+
+            user.PolicyAcceptedAt = DateTimeOffset.UtcNow;
+            user.PolicyVersion = policyVersion;
+            if (!string.IsNullOrWhiteSpace(request.DeviceId))
+            {
+                user.DeviceId = request.DeviceId;
+            }
+            user.UpdatedDate = DateTimeOffset.UtcNow;
+
+            await database.SaveChangesAsync(cancellationToken);
+
+            await auditLogWriter.WriteAsync(
+                "PlayerPolicyAcceptance",
+                "Information",
+                "PolicyAccepted",
+                cancellationToken,
+                actorUserId: user.Id,
+                actorUsername: user.UserName,
+                targetType: "Player",
+                targetId: user.Id.ToString("D"),
+                details: $"Policy version: {policyVersion}");
+
+            logger.LogInformation("Player {PlayerId} accepted policy version {Version}", user.Id, policyVersion);
+
+            return Ok(new PolicyAcceptanceResponse(
+                Success: true,
+                PolicyVersion: policyVersion,
+                AcceptedAt: user.PolicyAcceptedAt.Value));
+        }
+        catch (Exception ex)
+        {
+            logger.LogError(ex, "Error recording policy acceptance.");
+            return StatusCode(StatusCodes.Status500InternalServerError, new ProblemDetails
+            {
+                Type = "https://tools.ietf.org/html/rfc7807",
+                Title = "Backend Error",
+                Status = StatusCodes.Status500InternalServerError,
+                Detail = "Failed to record policy acceptance."
+            });
+        }
+    }
+
+    public sealed record AcceptPolicyRequest(string PolicyVersion, string? DeviceId = null);
+
+    public sealed record PolicyAcceptanceResponse(bool Success, string PolicyVersion, DateTimeOffset AcceptedAt);
 
     [HttpPost("refresh")]
     public async Task<ActionResult<AuthSessionResponse>> Refresh(
@@ -539,6 +641,18 @@ public sealed class PlayerAuthController(
                     Status = StatusCodes.Status409Conflict,
                     Detail = "Account is already a member."
                 });
+
+            // Require policy acceptance before registration
+            if (user.PolicyAcceptedAt == null)
+            {
+                return BadRequest(new ProblemDetails
+                {
+                    Type = "https://tools.ietf.org/html/rfc7807",
+                    Title = "Policy Acceptance Required",
+                    Status = StatusCodes.Status400BadRequest,
+                    Detail = "ต้องยอมรับข้อตกลงการใช้งานก่อนสมัครสมาชิก"
+                });
+            }
 
             // Hash PIN
             var pinHasher = new PasswordHasher<ApplicationUser>();
@@ -813,6 +927,17 @@ public sealed class PlayerAuthController(
 
         if (!string.IsNullOrWhiteSpace(request.Email))
         {
+            // Require policy acceptance before binding email
+            if (user.PolicyAcceptedAt == null)
+            {
+                return BadRequest(new ProblemDetails
+                {
+                    Type = "https://tools.ietf.org/html/rfc7807",
+                    Title = "Policy Acceptance Required",
+                    Status = StatusCodes.Status400BadRequest,
+                    Detail = "ต้องยอมรับข้อตกลงการใช้งานก่อนผูกอีเมล"
+                });
+            }
             var trimmedEmail = request.Email.Trim();
             if (!new EmailAddressAttribute().IsValid(trimmedEmail))
             {
@@ -1037,7 +1162,8 @@ public sealed class PlayerAuthController(
 
     public sealed record GuestAuthResponse(
        string Token,
-       PlayerResponse Player);
+       PlayerResponse Player,
+       bool RequiresPolicyAcceptance);
 
     public sealed record PlayerResponse(
         string Id,

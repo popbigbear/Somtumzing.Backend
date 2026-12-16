@@ -327,6 +327,7 @@ public sealed class Stage : IGameDataEntity
     public string Status { get; set; } = string.Empty;
     public string StageKey { get; set; } = string.Empty;
     public string DisplayName { get; set; } = string.Empty;
+    public string? BackgroundUrl { get; set; }
     public int SortOrder { get; set; }
     public int RequiredUnlockStars { get; set; }
     public int DefaultConfigVersion { get; set; }
@@ -840,6 +841,33 @@ public sealed class Notification : IGameDataEntity
     public string Description { get; set; } = string.Empty;
     public string Kind { get; set; } = string.Empty;
     public bool Read { get; set; }
+
+    // การส่งแบบกำหนดเวลา/แบ่งกลุ่มจากหน้า Admin (null = ส่งทันที/แจ้งเตือนระบบเดิม)
+    public DateTimeOffset? ScheduledAtUtc { get; set; }
+    public string? TargetAudience { get; set; } // ALL | GUEST | MEMBER
+    public int? MinLevel { get; set; }
+    public int? MaxLevel { get; set; }
+    public Guid? CampaignId { get; set; }
+}
+
+public sealed class PolicyDocument : IGameDataEntity
+{
+    public Guid PK { get; set; }
+    public string Code { get; set; } = string.Empty;
+    public DateTimeOffset CreatedDate { get; set; }
+    public Guid? CreatedBy { get; set; }
+    public DateTimeOffset UpdatedDate { get; set; }
+    public Guid? UpdatedBy { get; set; }
+    public string Status { get; set; } = string.Empty; // DRAFT | PUBLISHED | RETIRED
+
+    public string PolicyKey { get; set; } = string.Empty; // TERMS_OF_SERVICE | PRIVACY_POLICY | ...
+    public string Title { get; set; } = string.Empty;
+    public string Version { get; set; } = string.Empty;
+    public string Content { get; set; } = string.Empty;
+    public DateTimeOffset EffectiveFromUtc { get; set; }
+    public DateTimeOffset? EffectiveToUtc { get; set; }
+    public DateTimeOffset? PublishedDate { get; set; }
+    public int SortOrder { get; set; }
 }
 
 public sealed class AttributeDefinition : IGameDataEntity

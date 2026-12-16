@@ -61,6 +61,7 @@ public sealed class GameDbContext(DbContextOptions<GameDbContext> options)
     public DbSet<GameAchievement> Achievements => Set<GameAchievement>();
     public DbSet<PlayerGameAchievement> PlayerAchievements => Set<PlayerGameAchievement>();
     public DbSet<Notification> Notifications => Set<Notification>();
+    public DbSet<PolicyDocument> Policies => Set<PolicyDocument>();
 
     public DbSet<EventLeaderboard> EventLeaderboards => Set<EventLeaderboard>();
 
@@ -92,6 +93,7 @@ public sealed class GameDbContext(DbContextOptions<GameDbContext> options)
         ConfigureDailyRewardClaim(builder);
         // เรียกใช้งาน Configure สำหรับ Notifications
         ConfigureNotification(builder);
+        ConfigurePolicyDocument(builder);
         // เรียกใช้งาน Configure สำหรับ Achievements
         ConfigureAchievement(builder);
         ConfigurePlayerAchievement(builder);
@@ -253,9 +255,26 @@ public sealed class GameDbContext(DbContextOptions<GameDbContext> options)
             entity.Property(row => row.Title).HasMaxLength(256).IsRequired();
             entity.Property(row => row.Description).HasMaxLength(1024).IsRequired();
             entity.Property(row => row.Kind).HasMaxLength(32).IsRequired();
+            entity.Property(row => row.TargetAudience).HasMaxLength(16);
             entity.HasIndex(row => new { row.PlayerPK, row.Read });
+            entity.HasIndex(row => row.CampaignId).HasFilter("\"CampaignId\" IS NOT NULL");
             entity.HasOne<ApplicationUser>().WithMany().HasForeignKey(row => row.PlayerPK)
                 .OnDelete(DeleteBehavior.Cascade);
+        });
+    }
+
+    // เมธอดสำหรับตั้งค่าตาราง Policies (เอกสารนโยบาย/เงื่อนไขที่แสดงในเกม)
+    private static void ConfigurePolicyDocument(ModelBuilder builder)
+    {
+        ConfigureRecord<PolicyDocument>(builder, "Policies", "Policy", "P", "DRAFT", "PUBLISHED", "RETIRED");
+        builder.Entity<PolicyDocument>(entity =>
+        {
+            entity.Property(row => row.PolicyKey).HasMaxLength(64).IsRequired();
+            entity.Property(row => row.Title).HasMaxLength(256).IsRequired();
+            entity.Property(row => row.Version).HasMaxLength(32).IsRequired();
+            entity.Property(row => row.Content).IsRequired();
+            entity.HasIndex(row => new { row.PolicyKey, row.Version }).IsUnique();
+            entity.HasIndex(row => new { row.PolicyKey, row.Status, row.EffectiveFromUtc });
         });
     }
 
@@ -456,6 +475,7 @@ public sealed class GameDbContext(DbContextOptions<GameDbContext> options)
         {
             entity.Property(row => row.StageKey).HasMaxLength(64).IsRequired();
             entity.Property(row => row.DisplayName).HasMaxLength(160).IsRequired();
+            entity.Property(row => row.BackgroundUrl).HasMaxLength(260);
             entity.HasIndex(row => row.StageKey).IsUnique();
         });
 

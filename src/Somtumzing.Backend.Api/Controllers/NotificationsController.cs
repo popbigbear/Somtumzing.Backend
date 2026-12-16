@@ -34,9 +34,11 @@ public sealed class NotificationsController(
                 return Unauthorized(new { message = "Invalid authentication token." });
             }
 
+            var now = DateTimeOffset.UtcNow;
             var notifications = await database.Notifications
                 .AsNoTracking()
-                .Where(n => n.PlayerPK == userId.Value)
+                .Where(n => n.PlayerPK == userId.Value
+                    && (n.ScheduledAtUtc == null || n.ScheduledAtUtc <= now))
                 .OrderByDescending(n => n.CreatedDate)
                 .ToListAsync(cancellationToken);
 
@@ -51,7 +53,8 @@ public sealed class NotificationsController(
                     Description = n.Description,
                     Kind = n.Kind,
                     Read = n.Read,
-                    CreatedAt = n.CreatedDate.UtcDateTime
+                    CreatedAt = n.CreatedDate.UtcDateTime,
+                    ScheduledAt = n.ScheduledAtUtc?.UtcDateTime
                 }).ToList(),
                 UnreadCount = unreadCount
             };

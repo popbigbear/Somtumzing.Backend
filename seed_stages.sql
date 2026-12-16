@@ -5,13 +5,13 @@
 -- 1. สร้าง Stages (ด่านหลัก)
 -- ============================================
 
-INSERT INTO "Stages" ("PK", "Code", "Status", "StageKey", "DisplayName", "SortOrder", "RequiredUnlockStars", "DefaultConfigVersion", "CreatedDate", "UpdatedDate")
+INSERT INTO "Stages" ("PK", "Code", "Status", "StageKey", "DisplayName", "BackgroundUrl", "SortOrder", "RequiredUnlockStars", "DefaultConfigVersion", "CreatedDate", "UpdatedDate")
 VALUES
-    (gen_random_uuid(), 'STG_001', 'PUBLISHED', 'market_novice', 'ตลาดนัดมือใหม่', 1, 0, 1, NOW(), NOW()),
-    (gen_random_uuid(), 'STG_002', 'PUBLISHED', 'night_market', 'ตลาดกลางคืน', 2, 5, 1, NOW(), NOW()),
-    (gen_random_uuid(), 'STG_003', 'PUBLISHED', 'festival_plaza', 'สนามเทศกาล', 3, 15, 1, NOW(), NOW()),
-    (gen_random_uuid(), 'STG_004', 'PUBLISHED', 'tourist_zone', 'เขตท่องเที่ยว', 4, 30, 1, NOW(), NOW()),
-    (gen_random_uuid(), 'STG_005', 'PUBLISHED', 'vip_district', 'เขต VIP', 5, 50, 1, NOW(), NOW())
+    (gen_random_uuid(), 'STG_001', 'PUBLISHED', 'market_novice', 'ตลาดนัดมือใหม่', '/assets/background/bg-run-road.jpg', 1, 0, 1, NOW(), NOW()),
+    (gen_random_uuid(), 'STG_002', 'PUBLISHED', 'night_market', 'ตลาดกลางคืน', '/assets/background/bg-run-nightmarket.jpg', 2, 5, 1, NOW(), NOW()),
+    (gen_random_uuid(), 'STG_003', 'PUBLISHED', 'festival_plaza', 'สนามเทศกาล', '/assets/background/bg-run-morlam.jpg', 3, 15, 1, NOW(), NOW()),
+    (gen_random_uuid(), 'STG_004', 'PUBLISHED', 'tourist_zone', 'เขตท่องเที่ยว', '/assets/background/bg-run-soi.jpg', 4, 30, 1, NOW(), NOW()),
+    (gen_random_uuid(), 'STG_005', 'PUBLISHED', 'vip_district', 'เขต VIP', '/assets/background/bg-run-football.jpg', 5, 50, 1, NOW(), NOW())
 ON CONFLICT ("StageKey") DO NOTHING;
 
 -- ============================================
@@ -88,13 +88,14 @@ ON CONFLICT DO NOTHING;
 SELECT 
     s."StageKey",
     s."DisplayName",
+    s."BackgroundUrl",
     s."SortOrder",
     s."RequiredUnlockStars",
     COUNT(sc."PK") as config_count
 FROM "Stages" s
 LEFT JOIN "StageConfigs" sc ON sc."StagePK" = s."PK" AND sc."Status" = 'PUBLISHED'
 WHERE s."Status" = 'PUBLISHED'
-GROUP BY s."PK", s."StageKey", s."DisplayName", s."SortOrder", s."RequiredUnlockStars"
+GROUP BY s."PK", s."StageKey", s."DisplayName", s."BackgroundUrl", s."SortOrder", s."RequiredUnlockStars"
 ORDER BY s."SortOrder";
 
 SELECT 

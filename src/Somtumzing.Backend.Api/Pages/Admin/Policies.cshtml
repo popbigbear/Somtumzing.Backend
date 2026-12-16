@@ -1,0 +1,164 @@
+@page
+@model Somtumzing.Backend.Api.Pages.Admin.PoliciesModel
+@{
+    ViewData["Title"] = "ข้อความนโยบาย (Policy)";
+}
+
+<div class="section-header">
+    <div>
+        <div class="section-title">ข้อความนโยบาย</div>
+        <div class="section-subtitle">จัดการเงื่อนไข/นโยบายที่แสดงในเกม กำหนดเวอร์ชันและวันที่แสดงผลได้</div>
+    </div>
+    @if (Model.IsEditing)
+    {
+        <a asp-page="/Admin/Policies" class="btn btn-secondary">ยกเลิกการแก้ไข</a>
+    }
+</div>
+
+<div class="card mb-3">
+    <div class="card-body">
+        <form method="post" asp-page-handler="Save">
+            <div asp-validation-summary="All" role="alert"></div>
+            <input type="hidden" asp-for="Input.Id" />
+            <div class="form-grid">
+                <div class="form-group">
+                    <label asp-for="Input.PolicyKey" class="form-label">รหัสเอกสาร (Policy Key)</label>
+                    <input asp-for="Input.PolicyKey" list="policyKeySuggestions" placeholder="เช่น TERMS_OF_SERVICE" maxlength="64" />
+                    <datalist id="policyKeySuggestions">
+                        <option value="TERMS_OF_SERVICE"></option>
+                        <option value="PRIVACY_POLICY"></option>
+                        <option value="REFUND_POLICY"></option>
+                        <option value="COOKIE_POLICY"></option>
+                        <option value="CODE_OF_CONDUCT"></option>
+                    </datalist>
+                </div>
+                <div class="form-group">
+                    <label asp-for="Input.Title" class="form-label">ชื่อเอกสาร</label>
+                    <input asp-for="Input.Title" placeholder="เช่น เงื่อนไขการให้บริการ" maxlength="256" />
+                </div>
+                <div class="form-group">
+                    <label asp-for="Input.Version" class="form-label">เวอร์ชัน</label>
+                    <input asp-for="Input.Version" placeholder="เช่น 1.0" maxlength="32" />
+                </div>
+                <div class="form-group">
+                    <label asp-for="Input.Status" class="form-label">สถานะ</label>
+                    <select asp-for="Input.Status">
+                        <option value="DRAFT">ฉบับร่าง (Draft)</option>
+                        <option value="PUBLISHED">เผยแพร่ (Published)</option>
+                        <option value="RETIRED">เลิกใช้ (Retired)</option>
+                    </select>
+                </div>
+                <div class="form-group">
+                    <label asp-for="Input.EffectiveFrom" class="form-label">วันที่เริ่มแสดงผล</label>
+                    <input asp-for="Input.EffectiveFrom" type="date" />
+                </div>
+                <div class="form-group">
+                    <label asp-for="Input.EffectiveTo" class="form-label">วันที่สิ้นสุดแสดงผล (เว้นว่าง = ไม่มีกำหนด)</label>
+                    <input asp-for="Input.EffectiveTo" type="date" />
+                </div>
+                <div class="form-group">
+                    <label asp-for="Input.SortOrder" class="form-label">ลำดับการแสดง</label>
+                    <input asp-for="Input.SortOrder" type="number" />
+                </div>
+                <div class="form-group" style="grid-column: 1 / -1;">
+                    <label asp-for="Input.Content" class="form-label">เนื้อความเอกสาร</label>
+                    <textarea asp-for="Input.Content" rows="12" placeholder="ข้อความนโยบายฉบับเต็ม (ขึ้นบรรทัดใหม่ได้ตามต้องการ)..."></textarea>
+                </div>
+            </div>
+            <div style="margin-top: 16px;">
+                <button type="submit" class="btn btn-primary">
+                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2z"/><polyline points="17 21 17 13 7 13 7 21"/><polyline points="7 3 7 8 15 8"/></svg>
+                    @(Model.IsEditing ? "บันทึกการแก้ไข" : "เพิ่มเอกสารนโยบาย")
+                </button>
+            </div>
+        </form>
+    </div>
+</div>
+
+<div class="card">
+    <div class="card-body" style="padding: 0;">
+        @if (Model.Policies.Count == 0)
+        {
+            <div class="empty-state">
+                <div class="empty-state-icon">
+                    <svg width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/></svg>
+                </div>
+                <p class="empty-state-text">ยังไม่มีเอกสารนโยบายในระบบ</p>
+            </div>
+        }
+        else
+        {
+            <div class="table-wrapper" style="border: none;">
+                <table>
+                    <thead>
+                        <tr>
+                            <th>รหัสเอกสาร</th>
+                            <th>ชื่อเอกสาร</th>
+                            <th>เวอร์ชัน</th>
+                            <th>วันที่แสดงผล (UTC)</th>
+                            <th>สถานะ</th>
+                            <th>เผยแพร่เมื่อ</th>
+                            <th>การจัดการ</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        @foreach (var policy in Model.Policies)
+                        {
+                            var effectiveLabel = policy.EffectiveToUtc is { } to
+                                ? $"{policy.EffectiveFromUtc:yyyy-MM-dd} ถึง {to:yyyy-MM-dd}"
+                                : $"ตั้งแต่ {policy.EffectiveFromUtc:yyyy-MM-dd}";
+                            <tr>
+                                <td class="text-sm font-bold" style="white-space: nowrap;">@policy.PolicyKey</td>
+                                <td><span class="font-bold">@policy.Title</span></td>
+                                <td><span class="badge badge-neutral">v@policy.Version</span></td>
+                                <td class="text-sm" style="white-space: nowrap;">@effectiveLabel</td>
+                                <td>
+                                    @if (policy.IsCurrentlyEffective)
+                                    {
+                                        <span class="badge badge-success">ใช้งานอยู่</span>
+                                    }
+                                    else if (policy.Status == "PUBLISHED")
+                                    {
+                                        <span class="badge badge-warning">เผยแพร่แล้ว (รอ/หมดช่วงแสดงผล)</span>
+                                    }
+                                    else if (policy.Status == "DRAFT")
+                                    {
+                                        <span class="badge badge-neutral">ฉบับร่าง</span>
+                                    }
+                                    else
+                                    {
+                                        <span class="badge badge-danger">เลิกใช้</span>
+                                    }
+                                </td>
+                                <td class="text-sm" style="white-space: nowrap;">@(policy.PublishedDate is { } published ? published.ToString("yyyy-MM-dd HH:mm") : "—")</td>
+                                <td>
+                                    <div style="display: flex; gap: 8px; flex-wrap: wrap;">
+                                        <a asp-page="/Admin/Policies" asp-route-editId="@policy.Id" class="btn btn-secondary btn-sm">แก้ไข</a>
+                                        @if (policy.Status != "PUBLISHED")
+                                        {
+                                            <form method="post" asp-page-handler="SetStatus" asp-route-id="@policy.Id" asp-route-status="PUBLISHED">
+                                                <button type="submit" class="btn btn-success btn-sm">เผยแพร่</button>
+                                            </form>
+                                        }
+                                        else
+                                        {
+                                            <form method="post" asp-page-handler="SetStatus" asp-route-id="@policy.Id" asp-route-status="DRAFT">
+                                                <button type="submit" class="btn btn-secondary btn-sm">ยกเลิกเผยแพร่</button>
+                                            </form>
+                                        }
+                                        @if (policy.Status == "DRAFT")
+                                        {
+                                            <form method="post" asp-page-handler="Delete" asp-route-id="@policy.Id" onsubmit="return confirm('ลบเอกสารฉบับร่างนี้?');">
+                                                <button type="submit" class="btn btn-danger btn-sm">ลบ</button>
+                                            </form>
+                                        }
+                                    </div>
+                                </td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            </div>
+        }
+    </div>
+</div>

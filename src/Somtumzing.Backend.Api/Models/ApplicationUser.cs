@@ -43,4 +43,9 @@ public sealed class ApplicationUser : IdentityUser<Guid>
 
     // Energy recovery tracking
     public DateTimeOffset? LastEnergyRecoveryAt { get; set; }
+
+    // Policy acceptance tracking
+    public DateTimeOffset? PolicyAcceptedAt { get; set; }
+    public string? PolicyVersion { get; set; }
+    public string? DeviceId { get; set; }
 }

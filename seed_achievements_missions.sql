@@ -108,7 +108,7 @@ BEGIN
             WHERE psp."UserPK" = u."Id" AND psp."StagePK" = v_stage_pk
         );
         
-        RAISE NOTICE 'Unlocked Stage 1 for % new players', SQL%ROWCOUNT;
+        RAISE NOTICE 'Unlocked Stage 1 for % new players', FOUND;
     END IF;
 END $$;
 
