@@ -1,0 +1,121 @@
+@page
+@model Somtumzing.Backend.Api.Pages.Admin.StageMenusModel
+@{
+    ViewData["Title"] = "ผูกเมนูกับด่าน";
+}
+
+<div class="section-header">
+    <div>
+        <div class="section-title">ผูกเมนูกับด่าน (Stage Menu)</div>
+        <div class="section-subtitle">กำหนดสูตรอาหารที่จะสุ่มได้ในแต่ละด่าน — frontend จะสุ่ม order จากเมนูที่ผูกกับด่านนั้นเท่านั้น</div>
+    </div>
+</div>
+
+<div class="card mb-3">
+    <div class="card-body">
+        <form method="post" asp-page-handler="Save">
+            <div asp-validation-summary="All" role="alert"></div>
+            <div class="form-grid">
+                <div class="form-group">
+                    <label class="form-label">เลือกด่าน</label>
+                    <select asp-for="Input.StagePK">
+                        <option value="">-- เลือกด่าน --</option>
+                        @foreach (var stage in Model.Stages)
+                        {
+                            <option value="@stage.PK" selected="@(Model.Input.StagePK == stage.PK ? "selected" : null)">
+                                @stage.DisplayName (@stage.StageKey)
+                            </option>
+                        }
+                    </select>
+                </div>
+                <div class="form-group">
+                    <label class="form-label">เลือกสูตรอาหาร</label>
+                    <select asp-for="Input.MenuRecipePK">
+                        <option value="">-- เลือกเมนู --</option>
+                        @foreach (var menu in Model.MenuRecipes)
+                        {
+                            <option value="@menu.PK" selected="@(Model.Input.MenuRecipePK == menu.PK ? "selected" : null)">
+                                @menu.DisplayName (@menu.MenuKey)
+                            </option>
+                        }
+                    </select>
+                </div>
+                <div class="form-group">
+                    <label class="form-label">ลำดับการแสดง (SortOrder)</label>
+                    <input asp-for="Input.SortOrder" type="number" min="0" value="0" />
+                </div>
+            </div>
+            <div style="margin-top: 16px;">
+                <button type="submit" class="btn btn-primary">
+                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
+                    ผูกเมนูกับด่าน
+                </button>
+            </div>
+        </form>
+    </div>
+</div>
+
+<div class="card">
+    <div class="card-body" style="padding: 0;">
+        @if (Model.Links.Count == 0)
+        {
+            var filterText = Model.StageFilter is { } f && f != Guid.Empty
+                ? $" สำหรับด่านที่เลือก"
+                : "";
+            <div class="empty-state">
+                <div class="empty-state-icon">
+                    <svg width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/></svg>
+                </div>
+                <p class="empty-state-text">ยังไม่มีการผูกเมนูกับด่าน@filterText</p>
+            </div>
+        }
+        else
+        {
+            <div class="table-wrapper" style="border: none;">
+                <table>
+                    <thead>
+                        <tr>
+                            <th>ด่าน</th>
+                            <th>สูตรอาหาร</th>
+                            <th>ลำดับ</th>
+                            <th>สถานะ</th>
+                            <th>วันที่สร้าง (UTC)</th>
+                            <th>การจัดการ</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        @foreach (var link in Model.Links)
+                        {
+                            var stage = Model.Stages.FirstOrDefault(s => s.PK == link.StagePK);
+                            var menu = Model.MenuRecipes.FirstOrDefault(m => m.PK == link.MenuRecipePK);
+                            <tr>
+                                <td class="text-sm font-bold">@stage?.DisplayName ?? "—"</td>
+                                <td><span class="font-bold">@menu?.DisplayName ?? "—"</span>
+                                    <div class="text-xs text-muted">@menu?.MenuKey ?? "—"</div>
+                                </td>
+                                <td class="text-sm" style="white-space: nowrap;">@link.SortOrder</td>
+                                <td>
+                                    @if (link.IsActive)
+                                    {
+                                        <span class="badge badge-success">เปิดใช้</span>
+                                    }
+                                    else
+                                    {
+                                        <span class="badge badge-neutral">ปิดใช้</span>
+                                    }
+                                </td>
+                                <td class="text-sm" style="white-space: nowrap;">@link.CreatedDate.ToString("yyyy-MM-dd HH:mm")</td>
+                                <td>
+                                    <form method="post" asp-page-handler="Delete" asp-route-id="@link.PK"
+                                            onsubmit="return confirm('ยกเลิกการผูกเมนูนี้กับด่านนี้?');">
+                                        <button type="submit" class="btn btn-danger btn-sm">ยกเลิกผูก</button>
+                                    </form>
+                                </td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            </div>
+        }
+    </div>
+</div>

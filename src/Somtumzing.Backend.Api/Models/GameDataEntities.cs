@@ -827,6 +827,21 @@ public sealed class MenuRecipeIngredient : IGameDataEntity
     public int Quantity { get; set; }
 }
 
+public sealed class StageMenuRecipe : IGameDataEntity
+{
+    public Guid PK { get; set; }
+    public string Code { get; set; } = string.Empty;
+    public DateTimeOffset CreatedDate { get; set; }
+    public Guid? CreatedBy { get; set; }
+    public DateTimeOffset UpdatedDate { get; set; }
+    public Guid? UpdatedBy { get; set; }
+    public string Status { get; set; } = string.Empty;
+    public Guid StagePK { get; set; }
+    public Guid MenuRecipePK { get; set; }
+    public int SortOrder { get; set; }
+    public bool IsActive { get; set; } = true;
+}
+
 public sealed class Notification : IGameDataEntity
 {
     public Guid PK { get; set; }

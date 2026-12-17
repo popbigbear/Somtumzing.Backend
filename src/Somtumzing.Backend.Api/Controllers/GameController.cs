@@ -1433,7 +1433,8 @@ public sealed class GameController(
         var userId = GetCurrentUserId();
         if (userId == null) return UnauthorizedProblem();
 
-        var todayStart = DateTimeOffset.UtcNow.Date;
+        // ใช้ DateTimeOffset offset=0 (UTC) เท่านั้น — Npgsql ไม่อนุญาต offset อื่นกับ timestamptz
+        var todayStart = new DateTimeOffset(DateTime.UtcNow.Date, TimeSpan.Zero);
         var todayEnd = todayStart.AddDays(1);
 
         // ดึงเซสชันที่จบภายในวันนี้ (UTC) และสถานะ COMPLETED เท่านั้น
@@ -2643,17 +2644,33 @@ public sealed class GameController(
         }
     }
 
-    // สูตรประจำเมนู (MenuRecipes) — ตารางอาจยังไม่ถูกสร้างใน DB ที่ยังไม่ได้รัน migrations/create_menu_recipes.sql
-    // ถ้าโหลดไม่ได้ให้คืน list ว่าง เพื่อไม่ให้ endpoint ด่านพัง (frontend จะ fallback เป็นสูตรสุ่มเดิม)
-    private async Task<List<MenuRecipeItem>> LoadMenuRecipesAsync(CancellationToken cancellationToken)
+    // สูตรประจำเมนู (MenuRecipes) — กรองตามด่านผ่านตาราง StageMenuRecipes
+    // ถ้าด่านนั้นยังไม่มีการผูกเมนูใด ๆ จะ fallback คืนทุกเมนู (พฤติกรรมเดิม)
+    private async Task<List<MenuRecipeItem>> LoadMenuRecipesAsync(Guid stagePK, CancellationToken cancellationToken)
     {
         try
         {
-            var recipes = await database.MenuRecipes
+            // ดึงเมนูที่ผูกกับด่านนี้ (ใช้งานได้และสถานะ ACTIVE)
+            var stageMenuLinks = await database.StageMenuRecipes
                 .AsNoTracking()
-                .Where(r => r.Status == "ACTIVE" && r.IsActive)
+                .Where(sm => sm.StagePK == stagePK && sm.Status == "ACTIVE" && sm.IsActive)
+                .Select(sm => sm.MenuRecipePK)
+                .ToListAsync(cancellationToken);
+
+            IQueryable<MenuRecipe> recipeQuery = database.MenuRecipes
+                .AsNoTracking()
+                .Where(r => r.Status == "ACTIVE" && r.IsActive);
+
+            // ถ้าด่านนี้มีการระบุเมนูไว้ ให้กรองเฉพาะเมนูที่ผูกไว้เท่านั้น
+            if (stageMenuLinks.Count > 0)
+            {
+                recipeQuery = recipeQuery.Where(r => stageMenuLinks.Contains(r.PK));
+            }
+
+            var recipes = await recipeQuery
                 .OrderBy(r => r.SortOrder)
                 .ToListAsync(cancellationToken);
+
             if (recipes.Count == 0) return new List<MenuRecipeItem>();
 
             var recipeIds = recipes.Select(r => r.PK).ToList();
@@ -2674,7 +2691,7 @@ public sealed class GameController(
         }
         catch (Exception ex)
         {
-            logger.LogWarning(ex, "Failed to load menu recipes — returning empty recipes.");
+            logger.LogWarning(ex, "Failed to load menu recipes for stage {StagePK} — returning empty recipes.", stagePK);
             return new List<MenuRecipeItem>();
         }
     }
@@ -2792,7 +2809,7 @@ public sealed class GameController(
 
             var isUnlocked = progress != null ? progress.Status != "LOCKED" : totalPlayerStars >= stage.RequiredUnlockStars;
 
-            var menuRecipes = await LoadMenuRecipesAsync(cancellationToken);
+            var menuRecipes = await LoadMenuRecipesAsync(stage.PK, cancellationToken);
 
             var response = new StageConfigDetailResponse(
                 StageId: stage.StageKey,
@@ -3669,7 +3686,7 @@ public sealed class GameController(
             var dailyState = await database.PlayerDailyStates
                 .SingleOrDefaultAsync(d => d.PlayerPK == playerPk, cancellationToken);
 
-            var today = DateTimeOffset.UtcNow.Date;
+            var today = new DateTimeOffset(DateTime.UtcNow.Date, TimeSpan.Zero);
 
             if (dailyState is null)
             {
@@ -3763,7 +3780,7 @@ public sealed class GameController(
             var dailyState = await database.PlayerDailyStates
                 .SingleOrDefaultAsync(d => d.PlayerPK == playerPk, cancellationToken);
 
-            var today = DateTimeOffset.UtcNow.Date;
+            var today = new DateTimeOffset(DateTime.UtcNow.Date, TimeSpan.Zero);
 
             if (dailyState is null)
             {
@@ -3843,6 +3860,20 @@ public sealed class GameController(
                 UpdatedDate = DateTimeOffset.UtcNow
             };
             database.DailyRewardClaims.Add(claimRecord);
+
+            // กันการรับรางวัลซ้ำในวันเดียวกัน (Day = streak) ป้องกัน unique constraint IX_DailyRewardClaims_PlayerPK_Day
+            var alreadyClaimed = await database.DailyRewardClaims
+                .AnyAsync(c => c.PlayerPK == playerPk && c.Day == dailyState.CurrentStreak, cancellationToken);
+            if (alreadyClaimed)
+            {
+                return Conflict(new ProblemDetails
+                {
+                    Type = "https://tools.ietf.org/html/rfc7807",
+                    Title = "Conflict",
+                    Status = StatusCodes.Status409Conflict,
+                    Detail = "Daily reward for today has already been claimed."
+                });
+            }
 
             await database.SaveChangesAsync(cancellationToken);
 

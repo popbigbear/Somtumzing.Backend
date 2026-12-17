@@ -42,6 +42,7 @@ public sealed class GameDbContext(DbContextOptions<GameDbContext> options)
     public DbSet<PlayerIngredient> PlayerIngredients => Set<PlayerIngredient>();
     public DbSet<MenuRecipe> MenuRecipes => Set<MenuRecipe>();
     public DbSet<MenuRecipeIngredient> MenuRecipeIngredients => Set<MenuRecipeIngredient>();
+    public DbSet<StageMenuRecipe> StageMenuRecipes => Set<StageMenuRecipe>();
     public DbSet<AttributeDefinition> Attributes => Set<AttributeDefinition>();
     public DbSet<PlayerAttribute> PlayerAttributes => Set<PlayerAttribute>();
     public DbSet<SabotageCardAttributeMod> SabotageCardAttributeMods => Set<SabotageCardAttributeMod>();
@@ -108,6 +109,7 @@ public sealed class GameDbContext(DbContextOptions<GameDbContext> options)
         ConfigureCustomerTable(builder);
         ConfigureGameConstant(builder);
         ConfigureMenuRecipes(builder);
+        ConfigureStageMenuRecipe(builder);
         ConfigurePlayerAttributes(builder);
 
         builder.Entity<PlayerUpgrade>()
@@ -961,6 +963,22 @@ public sealed class GameDbContext(DbContextOptions<GameDbContext> options)
             entity.HasOne<MenuRecipe>().WithMany().HasForeignKey(row => row.MenuRecipePK)
                 .OnDelete(DeleteBehavior.Restrict);
             entity.HasOne<Ingredient>().WithMany().HasForeignKey(row => row.IngredientPK)
+                .HasPrincipalKey(i => i.PK)
+                .OnDelete(DeleteBehavior.Restrict);
+        });
+    }
+
+    private static void ConfigureStageMenuRecipe(ModelBuilder builder)
+    {
+        ConfigureRecord<StageMenuRecipe>(builder, "StageMenuRecipes", "StageMenu", "S", "ACTIVE", "INACTIVE");
+        builder.Entity<StageMenuRecipe>(entity =>
+        {
+            entity.Property(row => row.StagePK).IsRequired();
+            entity.Property(row => row.MenuRecipePK).IsRequired();
+            entity.HasIndex(row => new { row.StagePK, row.MenuRecipePK }).IsUnique();
+            entity.HasOne<Stage>().WithMany().HasForeignKey(row => row.StagePK)
+                .OnDelete(DeleteBehavior.Restrict);
+            entity.HasOne<MenuRecipe>().WithMany().HasForeignKey(row => row.MenuRecipePK)
                 .HasPrincipalKey(i => i.PK)
                 .OnDelete(DeleteBehavior.Restrict);
         });
