@@ -1423,6 +1423,82 @@ public sealed class GameController(
     }
 
     // ==========================================
+    // 3b. GET /api/v1/leaderboard/daily (Leaderboard ประจำวัน)
+    // ==========================================
+    [HttpGet("leaderboard/daily")]
+    [ProducesResponseType(typeof(DailyLeaderboardResponse), StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status401Unauthorized)]
+    public async Task<ActionResult<DailyLeaderboardResponse>> GetDailyLeaderboard(CancellationToken cancellationToken)
+    {
+        var userId = GetCurrentUserId();
+        if (userId == null) return UnauthorizedProblem();
+
+        var todayStart = DateTimeOffset.UtcNow.Date;
+        var todayEnd = todayStart.AddDays(1);
+
+        // ดึงเซสชันที่จบภายในวันนี้ (UTC) และสถานะ COMPLETED เท่านั้น
+        var todaySessions = await database.GameSessions
+            .AsNoTracking()
+            .Where(gs => gs.EndedDate.HasValue
+                && gs.EndedDate.Value >= todayStart
+                && gs.EndedDate.Value < todayEnd
+                && gs.Status == "COMPLETED")
+            .ToListAsync(cancellationToken);
+
+        // กรองเฉพาะผู้เล่นที่ไม่ถูกระงับ
+        var activeUsers = await database.Users.AsNoTracking()
+            .Where(u => !u.IsSuspended)
+            .ToDictionaryAsync(u => u.Id, cancellationToken);
+
+        // จัดกลุ่มโดยผู้ใช้ เอาคะแนนสูงสุดของวันนั้น (DailyRating ก่อน ถ้าไม่มีใช้ GrossRevenue)
+        var userBest = todaySessions
+            .GroupBy(gs => gs.UserPK)
+            .Select(g => new
+            {
+                UserPK = g.Key,
+                Score = g.Max(gs => gs.DailyRating ?? gs.GrossRevenue ?? 0m),
+                PlayedAt = g.Max(gs => gs.EndedDate)
+            })
+            .Where(x => activeUsers.ContainsKey(x.UserPK))
+            .OrderByDescending(x => x.Score)
+            .ThenBy(x => x.PlayedAt)
+            .ToList();
+
+        var leaders = userBest
+            .Select((x, i) =>
+            {
+                var u = activeUsers[x.UserPK];
+                return new DailyLeaderboardItem(
+                    Rank: i + 1,
+                    PlayerId: $"p_{x.UserPK:N}".Substring(0, 12),
+                    DisplayName: u.DisplayName ?? u.UserName ?? "ร้านใหม่",
+                    Score: x.Score,
+                    AvatarUrl: u.AvatarUrl ?? "/assets/images/avatars/default.png",
+                    PlayedAt: x.PlayedAt);
+            })
+            .Take(50)
+            .ToList();
+
+        // อันดับของตัวเองวันนี้
+        var myEntry = userBest.FirstOrDefault(x => x.UserPK == userId.Value);
+        DailyLeaderboardItem? me = null;
+        if (myEntry is not null)
+        {
+            var myRank = userBest.Count(x => x.Score > myEntry.Score) + 1;
+            var u = activeUsers[userId.Value];
+            me = new DailyLeaderboardItem(
+                Rank: myRank,
+                PlayerId: $"p_{userId.Value:N}".Substring(0, 12),
+                DisplayName: u.DisplayName ?? u.UserName ?? "ร้านใหม่",
+                Score: myEntry.Score,
+                AvatarUrl: u.AvatarUrl ?? "/assets/images/avatars/default.png",
+                PlayedAt: myEntry.PlayedAt);
+        }
+
+        return Ok(new DailyLeaderboardResponse(leaders, me));
+    }
+
+    // ==========================================
     // 4. POST /api/v1/shop/upgrades/{upgradeId}/purchase (Purchase Upgrade)
     // ==========================================
     [HttpPost("shop/upgrades/{upgradeId}/purchase")]
@@ -4246,6 +4322,8 @@ public sealed class GameController(
         int EffectiveScore = 0);
     public sealed record LeaderboardItem(int Rank, string PlayerId, string DisplayName, int BestScore, string AvatarUrl);
     public sealed record LeaderboardResponse(List<LeaderboardItem> Leaders, LeaderboardItem Me);
+    public sealed record DailyLeaderboardItem(int Rank, string PlayerId, string DisplayName, decimal Score, string AvatarUrl, DateTimeOffset? PlayedAt);
+    public sealed record DailyLeaderboardResponse(List<DailyLeaderboardItem> Leaders, DailyLeaderboardItem? Me);
     public sealed record PurchaseResponse(string UpgradeId, int NewLevel, int RemainingCoins);
 
     // DTO Records สำหรับร้าน Cosmetics (GET/POST /api/v1/shop/cosmetics)
