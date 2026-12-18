@@ -3404,10 +3404,10 @@ public sealed class GameController(
             if (user is null) return UnauthorizedProblem();
             if (user.IsSuspended) return ForbiddenProblem();
 
-            const int maxEnergy = 10;
-            const int energyPerRefill = 10;
-            const int diamondCost = 10;
-            const int coinCost = 100;
+    const int maxEnergy = 10;
+    const int energyPerRefill = 1;
+    const int diamondCost = 2;
+    const int coinCost = 100;
 
             if (user.Energy >= maxEnergy)
             {
@@ -3481,6 +3481,46 @@ public sealed class GameController(
             logger.LogError(ex, "Error refilling energy.");
             return StatusCode(500, new ProblemDetails { Title = "Backend Error", Detail = "Failed to refill energy." });
         }
+    }
+
+    // GET/PUT/DELETE on /inventory/refill — not supported, return 405 Method Not Allowed
+    [HttpGet("inventory/refill")]
+    [ProducesResponseType(StatusCodes.Status405MethodNotAllowed)]
+    public IActionResult RefillEnergyGet()
+    {
+        return StatusCode(StatusCodes.Status405MethodNotAllowed, new ProblemDetails
+        {
+            Type = "https://tools.ietf.org/html/rfc7807",
+            Title = "Method Not Allowed",
+            Status = StatusCodes.Status405MethodNotAllowed,
+            Detail = "GET method is not supported on this endpoint. Use POST /api/v1/inventory/refill."
+        });
+    }
+
+    [HttpPut("inventory/refill")]
+    [ProducesResponseType(StatusCodes.Status405MethodNotAllowed)]
+    public IActionResult RefillEnergyPut()
+    {
+        return StatusCode(StatusCodes.Status405MethodNotAllowed, new ProblemDetails
+        {
+            Type = "https://tools.ietf.org/html/rfc7807",
+            Title = "Method Not Allowed",
+            Status = StatusCodes.Status405MethodNotAllowed,
+            Detail = "PUT method is not supported on this endpoint. Use POST /api/v1/inventory/refill."
+        });
+    }
+
+    [HttpDelete("inventory/refill")]
+    [ProducesResponseType(StatusCodes.Status405MethodNotAllowed)]
+    public IActionResult RefillEnergyDelete()
+    {
+        return StatusCode(StatusCodes.Status405MethodNotAllowed, new ProblemDetails
+        {
+            Type = "https://tools.ietf.org/html/rfc7807",
+            Title = "Method Not Allowed",
+            Status = StatusCodes.Status405MethodNotAllowed,
+            Detail = "DELETE method is not supported on this endpoint. Use POST /api/v1/inventory/refill."
+        });
     }
     //         var userId = GetCurrentUserId();
     //         if (userId == null) return UnauthorizedProblem();
