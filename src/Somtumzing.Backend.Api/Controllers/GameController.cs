@@ -3688,6 +3688,13 @@ public sealed class GameController(
 
             var today = new DateTimeOffset(DateTime.UtcNow.Date, TimeSpan.Zero);
 
+            // ดึง claim history สำหรับตรวจสอบวันไหนได้รับแล้ว (กัน mismatch ระหว่าง CurrentStreak กับ claim จริง)
+            var claimedDays = await database.DailyRewardClaims
+                .AsNoTracking()
+                .Where(c => c.PlayerPK == playerPk)
+                .Select(c => c.Day)
+                .ToListAsync(cancellationToken);
+
             if (dailyState is null)
             {
                 dailyState = new PlayerDailyState
@@ -3706,7 +3713,7 @@ public sealed class GameController(
             }
             else
             {
-                // ตรวจสอบว่าข้ามวันหรือไม่ หากข้ามวันและไม่ได้กดรับเมื่อวาน ให้รีเซ็ต Streak หรือจัดการตามรอบวัน
+                // ตรวจสอบว่าข้ามวันหรือไม่ หากข้ามวันและไม่ได้กดรับเมื่อวาน ให้รีเซ็ต Streak
                 if (dailyState.LastClaimedDate.HasValue && dailyState.LastClaimedDate.Value.Date < today.AddDays(-1))
                 {
                     dailyState.CurrentStreak = 0;
@@ -3724,16 +3731,16 @@ public sealed class GameController(
                 }
             }
 
-            // สร้างปฏิทินรางวัล 7 วัน
+            // สร้างปฏิทินรางวัล 7 วัน — ใช้ claimedDays จากตาราง claim จริง
             var rewards = new List<DailyRewardItem>
             {
-                new(Day: 1, Coins: 100, Claimed: dailyState.CurrentStreak >= 1, Current: dailyState.CurrentStreak == 0, ImageUrl: "/assets/images/daily/default.png"),
-                new(Day: 2, Coins: 200, Claimed: dailyState.CurrentStreak >= 2, Current: dailyState.CurrentStreak == 1, ImageUrl: "/assets/images/daily/default.png"),
-                new(Day: 3, Coins: 300, Claimed: dailyState.CurrentStreak >= 3, Current: dailyState.CurrentStreak == 2, ImageUrl: "/assets/images/daily/default.png"),
-                new(Day: 4, Coins: 400, Claimed: dailyState.CurrentStreak >= 4, Current: dailyState.CurrentStreak == 3, ImageUrl: "/assets/images/daily/default.png"),
-                new(Day: 5, Coins: 500, Claimed: dailyState.CurrentStreak >= 5, Current: dailyState.CurrentStreak == 4, ImageUrl: "/assets/images/daily/default.png"),
-                new(Day: 6, Coins: 600, Claimed: dailyState.CurrentStreak >= 6, Current: dailyState.CurrentStreak == 5, ImageUrl: "/assets/images/daily/default.png"),
-                new(Day: 7, Coins: 700, Claimed: dailyState.CurrentStreak >= 7, Current: dailyState.CurrentStreak == 6, ImageUrl: "/assets/images/daily/default.png")
+                new(Day: 1, Coins: 100, Claimed: claimedDays.Contains(1), Current: dailyState.CurrentStreak == 0, ImageUrl: "/assets/images/daily/default.png"),
+                new(Day: 2, Coins: 200, Claimed: claimedDays.Contains(2), Current: dailyState.CurrentStreak == 1, ImageUrl: "/assets/images/daily/default.png"),
+                new(Day: 3, Coins: 300, Claimed: claimedDays.Contains(3), Current: dailyState.CurrentStreak == 2, ImageUrl: "/assets/images/daily/default.png"),
+                new(Day: 4, Coins: 400, Claimed: claimedDays.Contains(4), Current: dailyState.CurrentStreak == 3, ImageUrl: "/assets/images/daily/default.png"),
+                new(Day: 5, Coins: 500, Claimed: claimedDays.Contains(5), Current: dailyState.CurrentStreak == 4, ImageUrl: "/assets/images/daily/default.png"),
+                new(Day: 6, Coins: 600, Claimed: claimedDays.Contains(6), Current: dailyState.CurrentStreak == 5, ImageUrl: "/assets/images/daily/default.png"),
+                new(Day: 7, Coins: 700, Claimed: claimedDays.Contains(7), Current: dailyState.CurrentStreak == 6, ImageUrl: "/assets/images/daily/default.png")
             };
 
             // Ensure streak is never 0 for display (show 1 if new player)
