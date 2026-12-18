@@ -234,20 +234,10 @@ public sealed class GameConfigController(
         int? Total,
         int? Delta);
 
-    /// <summary>
-    /// สูตรประจำเมนู (1 เมนู -> หลายวัตถุดิบ/จำนวนช้อน)
-    /// </summary>
-    public sealed record MenuRecipeIngredientItem(string ItemKey, int Quantity);
-
-    public sealed record MenuRecipeItem(
-        string MenuKey,
-        string Dish,
-        List<MenuRecipeIngredientItem> Ingredients);
-
-    /// <summary>
-    /// ข้อมูล Game Configuration ส่งกลับให้ Client
-    /// </summary>
-    public sealed record GameConfigResponse(
+/// <summary>
+/// ข้อมูล Game Configuration ส่งกลับให้ Client
+/// </summary>
+public sealed record GameConfigResponse(
         string Version,
         int MaxEnergy,
         int EnergyRegenSeconds,

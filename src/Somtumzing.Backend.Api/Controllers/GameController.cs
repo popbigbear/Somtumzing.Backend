@@ -4562,8 +4562,7 @@ public sealed class GameController(
         int RemainingCoins);
 
     // DTO Record สำหรับ Stage Config Detail (GET /api/v1/stages/{stageId}/config)
-    public sealed record MenuRecipeIngredientItem(string ItemKey, int Quantity);
-    public sealed record MenuRecipeItem(string MenuKey, string Dish, List<MenuRecipeIngredientItem> Ingredients);
+    // Using shared DTOs from Somtumzing.Backend.Api.Models
     public sealed record StageConfigDetailResponse(
         string StageId,
         string StageName,

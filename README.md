@@ -2,6 +2,25 @@
 
 ASP.NET Core 10 backend for the Somtumzing mobile game. This repository is independent of `gold-ai-agent`.
 
+## Baseline (Before Core Gameplay Improvements)
+
+**Tag:** `baseline-20261218` — Baseline snapshot before major gameplay improvements (stage-menu binding, run-time mechanics, pounding/cooking split, chaos events, cosmetics shop, inventory/backoffice, etc.).
+
+Key fixes included in this baseline:
+- Daily rewards: pre-insert duplicate claim check (`IX_DailyRewardClaims_PlayerPK_Day`), GET/POST claim status alignment
+- Notifications controller implemented (`GET /api/v1/notifications`)
+- Inventory API defensive guard: `Array.isArray(ingredients)` in frontend (`pre-run-screen.tsx`, `run-screen.tsx`)
+- StageMenuRecipe entity + EF config + backoffice CRUD page (`StageMenus.cshtml`)
+- User policy acceptance fields: `PolicyAcceptedAt`, `PolicyVersion`, `DeviceId`
+- ChaosEventDefinitions `ActiveEffects` stored as `jsonb`
+- Wallet transactions recorded via `SyncWalletBalanceAsync` (coins/diamonds)
+- Energy recovery: 1/hr up to 10 (`LastEnergyRecoveryAt`)
+
+To checkout this baseline:
+```bash
+git checkout baseline-20261218
+```
+
 ## Prerequisites
 
 - .NET 10 SDK
