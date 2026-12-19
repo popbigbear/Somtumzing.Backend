@@ -32,6 +32,9 @@ public sealed class ApplicationUser : IdentityUser<Guid>
 
     public int RunsPlayed { get; set; } = 0;
 
+    // Max energy สัมพันธ์กับ level: Level 1 = 10, Level 2 = 11, ...
+    public int MaxEnergy => 10 + (Level - 1);
+
     // Member registration fields
     public string? PinHash { get; set; }
     public bool IsMember { get; set; } = false;

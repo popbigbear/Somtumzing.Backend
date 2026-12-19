@@ -27,7 +27,9 @@ public sealed class GameController(
     private static readonly EventId MissionEvent = new(7001, "MissionCoreEvent");
 
     // Energy Recovery Constants
-    private const int MaxEnergy = 10;
+    private const int BaseMaxEnergy = 10;
+
+    private int GetMaxEnergy(ApplicationUser user) => BaseMaxEnergy + (user.Level - 1);
     private const int EnergyRecoveryPerHour = 1;
     private static readonly TimeSpan EnergyRecoveryInterval = TimeSpan.FromHours(1);
 
@@ -657,6 +659,7 @@ public sealed class GameController(
                 Coins: user.Coins,
                 Diamonds: user.Diamonds,
                 Energy: user.Energy,
+                MaxEnergy: user.MaxEnergy,
                 BestScore: user.BestScore,
                 TotalServed: user.TotalServed,
                 Upgrades: await database.GetPlayerUpgradeLevelsAsync(playerPk, cancellationToken),
@@ -993,7 +996,7 @@ public sealed class GameController(
             Attributes: attributes,
             Timing: timing,
             RemainingEnergy: user.Energy,
-            MaxEnergy: MaxEnergy));
+            MaxEnergy: user.MaxEnergy));
     }
 
     // ==========================================
@@ -1864,6 +1867,7 @@ public sealed class GameController(
             Coins: user.Coins,
             Diamonds: user.Diamonds,
             Energy: user.Energy,
+            MaxEnergy: user.MaxEnergy,
             BestScore: user.BestScore,
             TotalServed: user.TotalServed,
             Upgrades: await database.GetPlayerUpgradeLevelsAsync(userId.Value, cancellationToken),
@@ -1907,7 +1911,7 @@ public sealed class GameController(
                 Coins: user.Coins,
                 Diamonds: user.Diamonds,
                 Energy: user.Energy,
-                MaxEnergy: MaxEnergy,
+                MaxEnergy: user.MaxEnergy,
                 BestScore: user.BestScore,
                 TotalServed: user.TotalServed,
                 Upgrades: await database.GetPlayerUpgradeLevelsAsync(userId.Value, cancellationToken),
@@ -1963,15 +1967,15 @@ public sealed class GameController(
         var elapsed = now - user.LastEnergyRecoveryAt.Value;
         var hoursElapsed = (int)elapsed.TotalHours;
         
-        if (hoursElapsed >= 1 && user.Energy < MaxEnergy)
+        if (hoursElapsed >= 1 && user.Energy < user.MaxEnergy)
         {
-            var energyToRecover = Math.Min(hoursElapsed, MaxEnergy - user.Energy);
+            var energyToRecover = Math.Min(hoursElapsed, user.MaxEnergy - user.Energy);
             user.Energy += energyToRecover;
             user.LastEnergyRecoveryAt = user.LastEnergyRecoveryAt.Value.AddHours(hoursElapsed);
             user.UpdatedDate = now;
             
             logger.LogInformation("Energy recovered for user {UserId}: +{Recovered} (now {Energy}/{MaxEnergy})", 
-                user.Id, energyToRecover, user.Energy, MaxEnergy);
+                user.Id, energyToRecover, user.Energy, user.MaxEnergy);
         }
     }
 
@@ -2091,7 +2095,7 @@ public sealed class GameController(
 
             var response = new InventoryResponse(
                 Energy: user.Energy,
-                MaxEnergy: MaxEnergy,
+                MaxEnergy: user.MaxEnergy,
                 Diamonds: user.Diamonds,
                 Ingredients: ingredientsWithMeta,
                 Cosmetics: cosmeticsList);
@@ -2303,7 +2307,7 @@ public sealed class GameController(
 
             var response = new InventoryResponse(
                 Energy: user.Energy,
-                MaxEnergy: MaxEnergy,
+                MaxEnergy: user.MaxEnergy,
                 Diamonds: user.Diamonds,
                 Ingredients: ingredientsWithMeta,
                 Cosmetics: (await database.PlayerCosmetics
@@ -3175,7 +3179,7 @@ public sealed class GameController(
             }
 
             // หัก Energy ตาม EnergyCostPct ของการ์ด: cost = ceil(EnergyCostPct x MaxEnergy) — ไม่พอคืน 409 โดยไม่บันทึกอะไร
-            var energyCost = (int)Math.Ceiling(card.EnergyCostPct * MaxEnergy);
+            var energyCost = (int)Math.Ceiling(card.EnergyCostPct * user.MaxEnergy);
             if (energyCost > 0 && user.Energy < energyCost)
             {
                 return Conflict(new ProblemDetails
@@ -3404,12 +3408,11 @@ public sealed class GameController(
             if (user is null) return UnauthorizedProblem();
             if (user.IsSuspended) return ForbiddenProblem();
 
-    const int maxEnergy = 10;
-    const int energyPerRefill = 1;
-    const int diamondCost = 2;
-    const int coinCost = 100;
+            const int energyPerRefill = 1;
+            const int diamondCost = 2;
+            const int coinCost = 100;
 
-            if (user.Energy >= maxEnergy)
+            if (user.Energy >= user.MaxEnergy)
             {
                 return Conflict(new ProblemDetails
                 {
@@ -3421,7 +3424,7 @@ public sealed class GameController(
             }
 
             var currency = request.Currency.ToLowerInvariant();
-            int newEnergy = Math.Min(user.Energy + energyPerRefill, maxEnergy);
+            int newEnergy = Math.Min(user.Energy + energyPerRefill, user.MaxEnergy);
 
             if (currency == "diamonds")
             {
@@ -4440,6 +4443,7 @@ public sealed class GameController(
         int Coins,
         int Diamonds,
         int Energy,
+        int MaxEnergy,
         int BestScore,
         int TotalServed,
         Dictionary<string, int> Upgrades,

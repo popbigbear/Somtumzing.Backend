@@ -351,6 +351,7 @@ public sealed class StageConfig : IGameDataEntity
     public int DeliveryQueueLimit { get; set; }
     public decimal? RawMaterialCostRate { get; set; }
     public string ChaosConfig { get; set; } = "{}";
+    public int GameType { get; set; } = 1;
     public DateTimeOffset? PublishedDate { get; set; }
 }
 
