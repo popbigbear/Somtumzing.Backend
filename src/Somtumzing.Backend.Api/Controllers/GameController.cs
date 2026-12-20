@@ -3775,15 +3775,19 @@ public sealed class GameController(
             }
 
             // สร้างปฏิทินรางวัล 7 วัน — ใช้ claimedDays จากตาราง claim จริง
+            // Current = วันนี้ยังไม่ได้รับ (TodayClaimed=false) และเป็นวันถัดไปที่ต้องรับ (day == CurrentStreak + 1) และยังไม่เคยรับวันนั้นมาก่อน
+            int nextDayToClaim = dailyState.CurrentStreak + 1;
+            bool canClaimToday = !dailyState.TodayClaimed;
+
             var rewards = new List<DailyRewardItem>
             {
-                new(Day: 1, Coins: 100, Claimed: claimedDays.Contains(1), Current: dailyState.CurrentStreak == 0, ImageUrl: "/assets/images/daily/default.png"),
-                new(Day: 2, Coins: 200, Claimed: claimedDays.Contains(2), Current: dailyState.CurrentStreak == 1, ImageUrl: "/assets/images/daily/default.png"),
-                new(Day: 3, Coins: 300, Claimed: claimedDays.Contains(3), Current: dailyState.CurrentStreak == 2, ImageUrl: "/assets/images/daily/default.png"),
-                new(Day: 4, Coins: 400, Claimed: claimedDays.Contains(4), Current: dailyState.CurrentStreak == 3, ImageUrl: "/assets/images/daily/default.png"),
-                new(Day: 5, Coins: 500, Claimed: claimedDays.Contains(5), Current: dailyState.CurrentStreak == 4, ImageUrl: "/assets/images/daily/default.png"),
-                new(Day: 6, Coins: 600, Claimed: claimedDays.Contains(6), Current: dailyState.CurrentStreak == 5, ImageUrl: "/assets/images/daily/default.png"),
-                new(Day: 7, Coins: 700, Claimed: claimedDays.Contains(7), Current: dailyState.CurrentStreak == 6, ImageUrl: "/assets/images/daily/default.png")
+                new(Day: 1, Coins: 100, Claimed: claimedDays.Contains(1), Current: canClaimToday && !claimedDays.Contains(1) && nextDayToClaim == 1, ImageUrl: "/assets/images/daily/default.png"),
+                new(Day: 2, Coins: 200, Claimed: claimedDays.Contains(2), Current: canClaimToday && !claimedDays.Contains(2) && nextDayToClaim == 2, ImageUrl: "/assets/images/daily/default.png"),
+                new(Day: 3, Coins: 300, Claimed: claimedDays.Contains(3), Current: canClaimToday && !claimedDays.Contains(3) && nextDayToClaim == 3, ImageUrl: "/assets/images/daily/default.png"),
+                new(Day: 4, Coins: 400, Claimed: claimedDays.Contains(4), Current: canClaimToday && !claimedDays.Contains(4) && nextDayToClaim == 4, ImageUrl: "/assets/images/daily/default.png"),
+                new(Day: 5, Coins: 500, Claimed: claimedDays.Contains(5), Current: canClaimToday && !claimedDays.Contains(5) && nextDayToClaim == 5, ImageUrl: "/assets/images/daily/default.png"),
+                new(Day: 6, Coins: 600, Claimed: claimedDays.Contains(6), Current: canClaimToday && !claimedDays.Contains(6) && nextDayToClaim == 6, ImageUrl: "/assets/images/daily/default.png"),
+                new(Day: 7, Coins: 700, Claimed: claimedDays.Contains(7), Current: canClaimToday && !claimedDays.Contains(7) && nextDayToClaim == 7, ImageUrl: "/assets/images/daily/default.png")
             };
 
             // Ensure streak is never 0 for display (show 1 if new player)
@@ -3929,16 +3933,20 @@ public sealed class GameController(
 
             logger.LogInformation(GameEvent, "Player {PlayerId} claimed daily reward. Streak: {Streak}, Coins: {Coins}", playerPk, dailyState.CurrentStreak, rewardCoins);
 
-            // สร้างปฏิทินรางวัล 7 วันที่อัปเดตแล้ว
+            // สร้างปฏิทินรางวัล 7 วันที่อัปเดตแล้ว — หลังรับรางวัล TodayClaimed = true จึงไม่มีวันไหนเป็น current
+            var claimedDaysAfterClaim = JsonSerializer.Deserialize<List<int>>(dailyState.ClaimedDays ?? "[]") ?? new List<int>();
+            int nextDayToClaim = dailyState.CurrentStreak + 1;
+            bool canClaimToday = !dailyState.TodayClaimed;
+
             var rewards = new List<DailyRewardItem>
             {
-                new(Day: 1, Coins: 100, Claimed: dailyState.CurrentStreak >= 1, Current: dailyState.CurrentStreak == 0, ImageUrl: "/assets/images/daily/default.png"),
-                new(Day: 2, Coins: 200, Claimed: dailyState.CurrentStreak >= 2, Current: dailyState.CurrentStreak == 1, ImageUrl: "/assets/images/daily/default.png"),
-                new(Day: 3, Coins: 300, Claimed: dailyState.CurrentStreak >= 3, Current: dailyState.CurrentStreak == 2, ImageUrl: "/assets/images/daily/default.png"),
-                new(Day: 4, Coins: 400, Claimed: dailyState.CurrentStreak >= 4, Current: dailyState.CurrentStreak == 3, ImageUrl: "/assets/images/daily/default.png"),
-                new(Day: 5, Coins: 500, Claimed: dailyState.CurrentStreak >= 5, Current: dailyState.CurrentStreak == 4, ImageUrl: "/assets/images/daily/default.png"),
-                new(Day: 6, Coins: 600, Claimed: dailyState.CurrentStreak >= 6, Current: dailyState.CurrentStreak == 5, ImageUrl: "/assets/images/daily/default.png"),
-                new(Day: 7, Coins: 700, Claimed: dailyState.CurrentStreak >= 7, Current: dailyState.CurrentStreak == 6, ImageUrl: "/assets/images/daily/default.png")
+                new(Day: 1, Coins: 100, Claimed: claimedDaysAfterClaim.Contains(1), Current: canClaimToday && !claimedDaysAfterClaim.Contains(1) && nextDayToClaim == 1, ImageUrl: "/assets/images/daily/default.png"),
+                new(Day: 2, Coins: 200, Claimed: claimedDaysAfterClaim.Contains(2), Current: canClaimToday && !claimedDaysAfterClaim.Contains(2) && nextDayToClaim == 2, ImageUrl: "/assets/images/daily/default.png"),
+                new(Day: 3, Coins: 300, Claimed: claimedDaysAfterClaim.Contains(3), Current: canClaimToday && !claimedDaysAfterClaim.Contains(3) && nextDayToClaim == 3, ImageUrl: "/assets/images/daily/default.png"),
+                new(Day: 4, Coins: 400, Claimed: claimedDaysAfterClaim.Contains(4), Current: canClaimToday && !claimedDaysAfterClaim.Contains(4) && nextDayToClaim == 4, ImageUrl: "/assets/images/daily/default.png"),
+                new(Day: 5, Coins: 500, Claimed: claimedDaysAfterClaim.Contains(5), Current: canClaimToday && !claimedDaysAfterClaim.Contains(5) && nextDayToClaim == 5, ImageUrl: "/assets/images/daily/default.png"),
+                new(Day: 6, Coins: 600, Claimed: claimedDaysAfterClaim.Contains(6), Current: canClaimToday && !claimedDaysAfterClaim.Contains(6) && nextDayToClaim == 6, ImageUrl: "/assets/images/daily/default.png"),
+                new(Day: 7, Coins: 700, Claimed: claimedDaysAfterClaim.Contains(7), Current: canClaimToday && !claimedDaysAfterClaim.Contains(7) && nextDayToClaim == 7, ImageUrl: "/assets/images/daily/default.png")
             };
 
             var displayStreak = dailyState.CurrentStreak == 0 ? 1 : dailyState.CurrentStreak;

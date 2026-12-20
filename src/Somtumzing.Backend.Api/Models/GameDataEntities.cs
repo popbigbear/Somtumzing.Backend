@@ -490,6 +490,8 @@ public sealed class Upgrade : IGameDataEntity
     public string Category { get; set; } = string.Empty;
     public string CurrencyCode { get; set; } = string.Empty;
     public decimal Price { get; set; }
+    public decimal CoinPrice { get; set; }
+    public decimal DiamondPrice { get; set; }
     public int MaxLevel { get; set; }
     public string EffectConfig { get; set; } = "{}";
     
@@ -702,6 +704,8 @@ public sealed class SabotageCard : IGameDataEntity
     public short? Tier { get; set; }
     public decimal EnergyCostPct { get; set; }
     public decimal EffectDurationSeconds { get; set; }
+    public decimal CoinPrice { get; set; }
+    public decimal DiamondPrice { get; set; }
     public string? CounterActionCode { get; set; }
     public string EffectConfig { get; set; } = "{}";
     public string RulesetKey { get; set; } = string.Empty;
