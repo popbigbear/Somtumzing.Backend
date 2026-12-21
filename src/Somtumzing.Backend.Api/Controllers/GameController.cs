@@ -2832,6 +2832,7 @@ public sealed class GameController(
                 RulesetKey: config.RulesetKey,
                 ActiveChaosMechanics: activeChaosMechanics,
                 ChaosConfig: config.ChaosConfig,
+                GameType: config.GameType,
                 PlayerStatus: progress?.Status ?? (isUnlocked ? "UNLOCKED" : "LOCKED"),
                 IsUnlocked: isUnlocked,
                 BestStars: progress?.BestStars ?? 0,
@@ -3710,8 +3711,7 @@ public sealed class GameController(
     //         });
     //     }
     // }
-
-     // ==========================================
+    // ==========================================
     // GET /api/v1/daily-rewards (ดึงสถานะรางวัลประจำวัน)
     // ==========================================
     [HttpGet("daily-rewards")]
@@ -3733,14 +3733,7 @@ public sealed class GameController(
             var dailyState = await database.PlayerDailyStates
                 .SingleOrDefaultAsync(d => d.PlayerPK == playerPk, cancellationToken);
 
-            var today = new DateTimeOffset(DateTime.UtcNow.Date, TimeSpan.Zero);
-
-            // ดึง claim history สำหรับตรวจสอบวันไหนได้รับแล้ว (กัน mismatch ระหว่าง CurrentStreak กับ claim จริง)
-            var claimedDays = await database.DailyRewardClaims
-                .AsNoTracking()
-                .Where(c => c.PlayerPK == playerPk)
-                .Select(c => c.Day)
-                .ToListAsync(cancellationToken);
+            var todayUtc = DateTime.UtcNow.Date;
 
             if (dailyState is null)
             {
@@ -3752,6 +3745,7 @@ public sealed class GameController(
                     PlayerPK = playerPk,
                     CurrentStreak = 0,
                     TodayClaimed = false,
+                    ClaimedDays = "[]",
                     CreatedDate = DateTimeOffset.UtcNow,
                     UpdatedDate = DateTimeOffset.UtcNow
                 };
@@ -3760,27 +3754,38 @@ public sealed class GameController(
             }
             else
             {
-                // ตรวจสอบว่าข้ามวันหรือไม่ หากข้ามวันและไม่ได้กดรับเมื่อวาน ให้รีเซ็ต Streak
-                if (dailyState.LastClaimedDate.HasValue && dailyState.LastClaimedDate.Value.Date < today.AddDays(-1))
+                var lastClaimedUtc = dailyState.LastClaimedDate?.UtcDateTime.Date;
+
+                // ตรวจสอบว่าข้ามวันหรือไม่ หากข้ามวันและไม่ได้กดรับเมื่อวาน ให้รีเซ็ต Streak และรอบการรับ
+                if (lastClaimedUtc.HasValue && lastClaimedUtc.Value < todayUtc.AddDays(-1))
                 {
                     dailyState.CurrentStreak = 0;
                     dailyState.TodayClaimed = false;
+                    dailyState.ClaimedDays = "[]";
                     dailyState.UpdatedDate = DateTimeOffset.UtcNow;
                     await database.SaveChangesAsync(cancellationToken);
                 }
-                else if (dailyState.LastClaimedDate.HasValue && dailyState.LastClaimedDate.Value.Date == today)
+                else if (lastClaimedUtc.HasValue && lastClaimedUtc.Value == todayUtc)
                 {
                     dailyState.TodayClaimed = true;
                 }
-                else if (dailyState.LastClaimedDate.HasValue && dailyState.LastClaimedDate.Value.Date < today)
+                else if (lastClaimedUtc.HasValue && lastClaimedUtc.Value < todayUtc)
                 {
+                    // กรณีรับครบ 7 วันไปแล้วเมื่อวาน วันนี้ขึ้นรอบใหม่
+                    if (dailyState.CurrentStreak >= 7)
+                    {
+                        dailyState.CurrentStreak = 0;
+                        dailyState.ClaimedDays = "[]";
+                        dailyState.UpdatedDate = DateTimeOffset.UtcNow;
+                        await database.SaveChangesAsync(cancellationToken);
+                    }
                     dailyState.TodayClaimed = false;
                 }
             }
 
-            // สร้างปฏิทินรางวัล 7 วัน — ใช้ claimedDays จากตาราง claim จริง
-            // Current = วันนี้ยังไม่ได้รับ (TodayClaimed=false) และเป็นวันถัดไปที่ต้องรับ (day == CurrentStreak + 1) และยังไม่เคยรับวันนั้นมาก่อน
-            int nextDayToClaim = dailyState.CurrentStreak + 1;
+            // ใช้ ClaimedDays (JSONB) ของรอบปัจจุบันเป็นหลัก
+            var claimedDays = JsonSerializer.Deserialize<List<int>>(dailyState.ClaimedDays ?? "[]") ?? new List<int>();
+            int nextDayToClaim = (dailyState.CurrentStreak % 7) + 1;
             bool canClaimToday = !dailyState.TodayClaimed;
 
             var rewards = new List<DailyRewardItem>
@@ -3838,7 +3843,7 @@ public sealed class GameController(
             var dailyState = await database.PlayerDailyStates
                 .SingleOrDefaultAsync(d => d.PlayerPK == playerPk, cancellationToken);
 
-            var today = new DateTimeOffset(DateTime.UtcNow.Date, TimeSpan.Zero);
+            var todayUtc = DateTime.UtcNow.Date;
 
             if (dailyState is null)
             {
@@ -3849,13 +3854,18 @@ public sealed class GameController(
                     Status = "ACTIVE",
                     PlayerPK = playerPk,
                     CurrentStreak = 0,
-                    TodayClaimed = false
+                    TodayClaimed = false,
+                    ClaimedDays = "[]",
+                    CreatedDate = DateTimeOffset.UtcNow,
+                    UpdatedDate = DateTimeOffset.UtcNow
                 };
                 database.PlayerDailyStates.Add(dailyState);
             }
 
-            // ตรวจสอบว่าวันนี้รับไปแล้วหรือยัง
-            if (dailyState.LastClaimedDate.HasValue && dailyState.LastClaimedDate.Value.Date == today)
+            var lastClaimedUtc = dailyState.LastClaimedDate?.UtcDateTime.Date;
+
+            // 1. ตรวจสอบว่าวันนี้รับไปแล้วหรือยัง
+            if (lastClaimedUtc.HasValue && lastClaimedUtc.Value == todayUtc)
             {
                 return Conflict(new ProblemDetails
                 {
@@ -3866,17 +3876,36 @@ public sealed class GameController(
                 });
             }
 
-            // คำนวณ Streak และรางวัลเหรียญ
-            if (dailyState.LastClaimedDate.HasValue && dailyState.LastClaimedDate.Value.Date == today.AddDays(-1))
+            // 2. คำนวณ Streak และรีเซ็ต ClaimedDays หากขาด Streak หรือวนรอบใหม่หลังครบ 7 วัน
+            bool isConsecutive = lastClaimedUtc.HasValue && lastClaimedUtc.Value == todayUtc.AddDays(-1);
+            if (isConsecutive)
             {
-                dailyState.CurrentStreak = (dailyState.CurrentStreak % 7) + 1;
+                if (dailyState.CurrentStreak >= 7)
+                {
+                    dailyState.CurrentStreak = 1;
+                    dailyState.ClaimedDays = "[]";
+                }
+                else
+                {
+                    dailyState.CurrentStreak += 1;
+                }
             }
             else
             {
                 dailyState.CurrentStreak = 1;
+                dailyState.ClaimedDays = "[]";
             }
 
-            // Coin values matching GET /daily-rewards: 100, 200, 300, 400, 500, 600, 700
+            // 3. ลบประวัติ Claim เดิมของ Day นี้ (ป้องกันชน Unique Index IX_DailyRewardClaims_PlayerPK_Day เมื่อเริ่มรอบใหม่)
+            var oldClaims = await database.DailyRewardClaims
+                .Where(c => c.PlayerPK == playerPk && c.Day == dailyState.CurrentStreak)
+                .ToListAsync(cancellationToken);
+            if (oldClaims.Count > 0)
+            {
+                database.DailyRewardClaims.RemoveRange(oldClaims);
+            }
+
+            // 4. คำนวณรางวัลเหรียญและอัปเดต Wallet
             int rewardCoins = dailyState.CurrentStreak switch
             {
                 1 => 100,
@@ -3889,9 +3918,10 @@ public sealed class GameController(
                 _ => 100
             };
 
+            var oldCoins = user.Coins;
             user.Coins += rewardCoins;
-            var oldCoins = user.Coins - rewardCoins;
             await SyncWalletBalanceAsync(playerPk, oldCoins, user.Coins, cancellationToken);
+
             dailyState.TodayClaimed = true;
             dailyState.LastClaimedDate = DateTimeOffset.UtcNow;
             dailyState.UpdatedDate = DateTimeOffset.UtcNow;
@@ -3919,38 +3949,23 @@ public sealed class GameController(
             };
             database.DailyRewardClaims.Add(claimRecord);
 
-            // กันการรับรางวัลซ้ำในวันเดียวกัน (Day = streak) ป้องกัน unique constraint IX_DailyRewardClaims_PlayerPK_Day
-            var alreadyClaimed = await database.DailyRewardClaims
-                .AnyAsync(c => c.PlayerPK == playerPk && c.Day == dailyState.CurrentStreak, cancellationToken);
-            if (alreadyClaimed)
-            {
-                return Conflict(new ProblemDetails
-                {
-                    Type = "https://tools.ietf.org/html/rfc7807",
-                    Title = "Conflict",
-                    Status = StatusCodes.Status409Conflict,
-                    Detail = "Daily reward for today has already been claimed."
-                });
-            }
-
             await database.SaveChangesAsync(cancellationToken);
 
             logger.LogInformation(GameEvent, "Player {PlayerId} claimed daily reward. Streak: {Streak}, Coins: {Coins}", playerPk, dailyState.CurrentStreak, rewardCoins);
 
-            // สร้างปฏิทินรางวัล 7 วันที่อัปเดตแล้ว — หลังรับรางวัล TodayClaimed = true จึงไม่มีวันไหนเป็น current
-            var claimedDaysAfterClaim = JsonSerializer.Deserialize<List<int>>(dailyState.ClaimedDays ?? "[]") ?? new List<int>();
-            int nextDayToClaim = dailyState.CurrentStreak + 1;
+            // สร้างปฏิทินรางวัล 7 วันที่อัปเดตแล้ว
+            int nextDayToClaim = (dailyState.CurrentStreak % 7) + 1;
             bool canClaimToday = !dailyState.TodayClaimed;
 
             var rewards = new List<DailyRewardItem>
             {
-                new(Day: 1, Coins: 100, Claimed: claimedDaysAfterClaim.Contains(1), Current: canClaimToday && !claimedDaysAfterClaim.Contains(1) && nextDayToClaim == 1, ImageUrl: "/assets/images/daily/default.png"),
-                new(Day: 2, Coins: 200, Claimed: claimedDaysAfterClaim.Contains(2), Current: canClaimToday && !claimedDaysAfterClaim.Contains(2) && nextDayToClaim == 2, ImageUrl: "/assets/images/daily/default.png"),
-                new(Day: 3, Coins: 300, Claimed: claimedDaysAfterClaim.Contains(3), Current: canClaimToday && !claimedDaysAfterClaim.Contains(3) && nextDayToClaim == 3, ImageUrl: "/assets/images/daily/default.png"),
-                new(Day: 4, Coins: 400, Claimed: claimedDaysAfterClaim.Contains(4), Current: canClaimToday && !claimedDaysAfterClaim.Contains(4) && nextDayToClaim == 4, ImageUrl: "/assets/images/daily/default.png"),
-                new(Day: 5, Coins: 500, Claimed: claimedDaysAfterClaim.Contains(5), Current: canClaimToday && !claimedDaysAfterClaim.Contains(5) && nextDayToClaim == 5, ImageUrl: "/assets/images/daily/default.png"),
-                new(Day: 6, Coins: 600, Claimed: claimedDaysAfterClaim.Contains(6), Current: canClaimToday && !claimedDaysAfterClaim.Contains(6) && nextDayToClaim == 6, ImageUrl: "/assets/images/daily/default.png"),
-                new(Day: 7, Coins: 700, Claimed: claimedDaysAfterClaim.Contains(7), Current: canClaimToday && !claimedDaysAfterClaim.Contains(7) && nextDayToClaim == 7, ImageUrl: "/assets/images/daily/default.png")
+                new(Day: 1, Coins: 100, Claimed: claimedDays.Contains(1), Current: canClaimToday && !claimedDays.Contains(1) && nextDayToClaim == 1, ImageUrl: "/assets/images/daily/default.png"),
+                new(Day: 2, Coins: 200, Claimed: claimedDays.Contains(2), Current: canClaimToday && !claimedDays.Contains(2) && nextDayToClaim == 2, ImageUrl: "/assets/images/daily/default.png"),
+                new(Day: 3, Coins: 300, Claimed: claimedDays.Contains(3), Current: canClaimToday && !claimedDays.Contains(3) && nextDayToClaim == 3, ImageUrl: "/assets/images/daily/default.png"),
+                new(Day: 4, Coins: 400, Claimed: claimedDays.Contains(4), Current: canClaimToday && !claimedDays.Contains(4) && nextDayToClaim == 4, ImageUrl: "/assets/images/daily/default.png"),
+                new(Day: 5, Coins: 500, Claimed: claimedDays.Contains(5), Current: canClaimToday && !claimedDays.Contains(5) && nextDayToClaim == 5, ImageUrl: "/assets/images/daily/default.png"),
+                new(Day: 6, Coins: 600, Claimed: claimedDays.Contains(6), Current: canClaimToday && !claimedDays.Contains(6) && nextDayToClaim == 6, ImageUrl: "/assets/images/daily/default.png"),
+                new(Day: 7, Coins: 700, Claimed: claimedDays.Contains(7), Current: canClaimToday && !claimedDays.Contains(7) && nextDayToClaim == 7, ImageUrl: "/assets/images/daily/default.png")
             };
 
             var displayStreak = dailyState.CurrentStreak == 0 ? 1 : dailyState.CurrentStreak;
@@ -3972,6 +3987,7 @@ public sealed class GameController(
             });
         }
     }
+
 
     // ==========================================
     // GET /api/v1/chaos-events (ดึงอุปสรรคที่ใช้งานอยู่ใน session ปัจจุบัน)
@@ -4632,6 +4648,7 @@ public sealed class GameController(
         string RulesetKey,
         List<string> ActiveChaosMechanics,
         string ChaosConfig,
+        int GameType,
         string PlayerStatus = "LOCKED",
         bool IsUnlocked = false,
         int BestStars = 0,
