@@ -65,7 +65,6 @@ public sealed class ShopController(
                                 u.Description,
                                 u.Category,
                                 u.Price,
-                                u.CoinPrice,
                                 u.DiamondPrice,
                                 u.MaxLevel,
                                 u.ImageUrl,
@@ -78,11 +77,11 @@ public sealed class ShopController(
             // Calculate costs array in memory (client-side evaluation)
             var upgrades = rawUpgrades.Select(u =>
             {
-                var baseCoinPrice = (int)u.CoinPrice;
+                var basePrice = (int)u.Price;
                 var baseDiamondPrice = (int)u.DiamondPrice;
                 var currentLevel = u.PlayerLevel;
                 var costs = Enumerable.Range(1, u.MaxLevel).Select(l => new UpgradeCost(
-                    Coin: baseCoinPrice * l,
+                    Coin: basePrice * l,
                     Diamond: baseDiamondPrice * l
                 )).ToArray();
                 return new UpgradeItem(
@@ -90,8 +89,8 @@ public sealed class ShopController(
                     Name: u.DisplayName,
                     Description: u.Description ?? "อัปเกรดเพิ่มความสามารถร้านค้า",
                     Category: u.Category,
-                    Cost: baseCoinPrice * (currentLevel + 1),
-                    CoinCost: baseCoinPrice * (currentLevel + 1),
+                    Cost: basePrice * (currentLevel + 1),
+                    CoinCost: basePrice * (currentLevel + 1),
                     DiamondCost: baseDiamondPrice * (currentLevel + 1),
                     Costs: costs,
                     Level: currentLevel,
@@ -185,7 +184,7 @@ public sealed class ShopController(
                 });
             }
 
-            var coinPrice = upgrade.CoinPrice * nextLevel;
+            var coinPrice = upgrade.Price * nextLevel;
             var diamondPrice = upgrade.DiamondPrice * nextLevel;
 
             if (currency == "COINS")
@@ -314,17 +313,17 @@ public sealed class ShopController(
 
             if (currency == "COINS")
             {
-                if (user.Coins < card.CoinPrice)
+                if (user.Coins < card.Price)
                 {
                     return Conflict(new ProblemDetails
                     {
                         Type = "https://tools.ietf.org/html/rfc7807",
                         Title = "Insufficient Coins",
                         Status = StatusCodes.Status409Conflict,
-                        Detail = $"ต้องการ {card.CoinPrice} เหรียญ มีอยู่ {user.Coins} เหรียญ"
+                        Detail = $"ต้องการ {card.Price} เหรียญ มีอยู่ {user.Coins} เหรียญ"
                     });
                 }
-                user.Coins -= (int)card.CoinPrice;
+                user.Coins -= (int)card.Price;
             }
             else
             {

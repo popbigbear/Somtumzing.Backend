@@ -1554,16 +1554,19 @@ public sealed class GameController(
 
         // ราคาต่อระดับ = ราคาพื้นฐาน * (เลเวลปัจจุบัน + 1) ให้ตรงกับหน้า Shop
         var basePrice = (int)upgrade.Price;
-        var cost = basePrice * (currentLevel + 1);
+        var diamondPrice = upgrade.DiamondPrice;
+        var coinCost = basePrice * (currentLevel + 1);
+        var diamondCost = diamondPrice > 0 ? (int)(diamondPrice * (currentLevel + 1)) : 0;
+        bool paidWithDiamonds = diamondPrice > 0 && user.Diamonds >= diamondCost;
 
-        if (user.Coins < cost)
+        if (user.Coins < coinCost)
         {
             var insufficient = new ProblemDetails
             {
                 Type = "https://tools.ietf.org/html/rfc7807",
                 Title = "Insufficient Coins",
                 Status = StatusCodes.Status409Conflict,
-                Detail = $"ต้องใช้ {cost} เหรียญ แต่มี {user.Coins} เหรียญ."
+                Detail = $"ต้องใช้ {coinCost} เหรียญ แต่มี {user.Coins} เหรียญ."
             };
             insufficient.Extensions["code"] = "INSUFFICIENT_COINS";
             return Conflict(insufficient);
@@ -1571,7 +1574,7 @@ public sealed class GameController(
 
         // หักค่าเหรียญและอัปเดตเลเวลอัปเกรด
         var oldCoins = user.Coins;
-        user.Coins -= cost;
+        user.Coins -= coinCost;
         user.UpdatedDate = DateTimeOffset.UtcNow;
 
         var newLevel = currentLevel + 1;
@@ -1601,12 +1604,13 @@ public sealed class GameController(
 
         await database.SaveChangesAsync(cancellationToken);
 
-        logger.LogInformation(GameEvent, "Player {PlayerId} purchased upgrade {UpgradeId} to level {Level} for {Cost} coins", userId, upgradeId, newLevel, cost);
+        logger.LogInformation(GameEvent, "Player {PlayerId} purchased upgrade {UpgradeId} to level {Level} for {Cost} coins", userId, upgradeId, newLevel, coinCost);
 
         return Ok(new PurchaseResponse(
             UpgradeId: upgradeId,
             NewLevel: newLevel,
-            RemainingCoins: user.Coins));
+            RemainingCoins: user.Coins,
+            RemainingDiamonds: user.Diamonds));
     }
 
     // ==========================================
@@ -4413,7 +4417,7 @@ public sealed class GameController(
     public sealed record LeaderboardResponse(List<LeaderboardItem> Leaders, LeaderboardItem Me);
     public sealed record DailyLeaderboardItem(int Rank, string PlayerId, string DisplayName, decimal Score, string AvatarUrl, DateTimeOffset? PlayedAt);
     public sealed record DailyLeaderboardResponse(List<DailyLeaderboardItem> Leaders, DailyLeaderboardItem? Me);
-    public sealed record PurchaseResponse(string UpgradeId, int NewLevel, int RemainingCoins);
+    public sealed record PurchaseResponse(string UpgradeId, int NewLevel, int RemainingCoins, int RemainingDiamonds);
 
     // DTO Records สำหรับร้าน Cosmetics (GET/POST /api/v1/shop/cosmetics)
     public sealed record CosmeticShopItem(
